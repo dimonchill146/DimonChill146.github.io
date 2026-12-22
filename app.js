@@ -16,7 +16,7 @@ $('#sound').onclick=()=>{sound=!sound;$('#sound').setAttribute('aria-pressed',so
 function reset(){
  total=0;coach=new Coach(mode);$('output').textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
-tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active)idle();if(active)say(setup[mode],true)})
+tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active&&!stream)idle();if(active)say(setup[mode],true)})
 let suspended=null,lock=null,loading=null,lastFrame=-Infinity
 async function keepAwake(id){
  if(!navigator.wakeLock||document.hidden)return
@@ -28,12 +28,13 @@ async function keepAwake(id){
 }
 function pause(){
  if(active)suspended={elapsed:performance.now()-start}
- if(active||waiting){
+ if(active||waiting||stream){
   stop()
   tip.textContent=suspended?'Пауза. Счёт и время сохранены.':setup[mode]
  }
 }
 function stop(){
+ off.hidden=true
  const previous=lock
  lock=null
  previous?.release().catch(()=>{})
@@ -74,7 +75,18 @@ function describe(err){
  default:return 'Камера не запустилась. Открой сайт в Chrome или Safari и повтори попытку.'
  }
 }
-go.onclick=async()=>{
+const mobile=matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+const off=document.createElement('button')
+off.textContent='Выключить камеру'
+off.hidden=true
+off.style.cssText='position:absolute;bottom:10px;right:10px;background:#101114dd;color:white;font-size:13px;padding:12px'
+off.onclick=()=>{stop();tip.textContent=setup[mode]}
+$('article').append(off)
+go.onclick=()=>{
+ if(!active&&!waiting&&stream){begin(generation);return}
+ openCamera(false)
+}
+async function openCamera(automatic){
  if(needsTLS){location.assign(location.href.replace(/^http:/,'https:'));return}
  if(active||waiting){
   const done=active
@@ -116,9 +128,31 @@ go.onclick=async()=>{
   $('#badge').textContent='Запуск камеры…'
   await video.play()
   if(id!==generation)return
-  step='trainer'
+  waiting=false
   $('article').classList.add('live')
   $('#badge').textContent='Камера включена'
+  if(mobile&&!suspended){
+   off.hidden=false
+   go.textContent='Начать подход'
+   tip.textContent=setup[mode]
+   return
+  }
+  begin(id)
+ }catch(err){
+  if(id!==generation)return
+  if(automatic&&(err.name==='NotAllowedError'||step==='video')){
+   stop()
+   tip.textContent='Нажми «Включить камеру» и разреши доступ в браузере.'
+   return
+  }
+  fail(step==='video'?'Браузер не смог показать видео. Открой сайт в отдельной вкладке и попробуй снова.':describe(err))
+ }finally{clearTimeout(hint)}
+}
+async function begin(id){
+ waiting=true
+ off.hidden=true
+ go.textContent='Отменить'
+ try{
   tip.textContent='Загружаем тренера…'
   if(!model){
    loading ||= load().finally(()=>{loading=null})
@@ -143,9 +177,9 @@ go.onclick=async()=>{
   frame=requestAnimationFrame(loop)
  }catch(err){
   if(id!==generation)return
-  fail(step==='trainer'?'Камера работает, но тренер не загрузился. Проверь интернет и поддержку WebGL в браузере.':step==='video'?'Браузер не смог показать видео. Открой сайт в отдельной вкладке и попробуй снова.':describe(err))
+  fail('Камера работает, но тренер не загрузился. Проверь интернет и поддержку WebGL в браузере.')
   console.error(err)
- }finally{clearTimeout(hint)}
+ }
 }
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden&&(active||stream))pause()
@@ -181,3 +215,12 @@ function loop(t){
 }
 reset();stop()
 window.addEventListener('pagehide',pause)
+
+if(mobile&&!needsTLS){
+ if(!document.hidden)openCamera(true)
+ else document.addEventListener('visibilitychange',function firstView(){
+  if(document.hidden)return
+  document.removeEventListener('visibilitychange',firstView)
+  if(generation===1)openCamera(true)
+ })
+}
