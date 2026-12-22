@@ -16,8 +16,28 @@ $('#sound').onclick=()=>{sound=!sound;$('#sound').setAttribute('aria-pressed',so
 function reset(){
  total=0;coach=new Coach(mode);$('output').textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
-tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(needsTLS)idle();if(active)say(setup[mode],true)})
+tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active)idle();if(active)say(setup[mode],true)})
+let suspended=null,lock=null,loading=null,lastFrame=-Infinity
+async function keepAwake(id){
+ if(!navigator.wakeLock||document.hidden)return
+ try{
+  const token=await navigator.wakeLock.request('screen')
+  if(id===generation&&active)lock=token
+  else await token.release()
+ }catch{/* Power saving mode can prevent wake locks. */}
+}
+function pause(){
+ if(active)suspended={elapsed:performance.now()-start}
+ if(active||waiting){
+  stop()
+  tip.textContent=suspended?'Пауза. Счёт и время сохранены.':setup[mode]
+ }
+}
 function stop(){
+ const previous=lock
+ lock=null
+ previous?.release().catch(()=>{})
+
  ++generation;waiting=false;active=false;cancelAnimationFrame(frame);clearInterval(clock);stream?.getTracks().forEach(x=>x.stop());stream=null;video.srcObject=null;video.hidden=true;$('#stage').hidden=false;ctx.clearRect(0,0,canvas.width,canvas.height);$('#badge').textContent='Камера выключена';$('article').classList.remove('live');$('#metric').textContent='';window.speechSynthesis?.cancel()
  idle()
 }
@@ -29,6 +49,11 @@ const stage=$('#stage')
 const needsTLS=location.protocol==='http:'&&!window.isSecureContext
 let generation=0,waiting=false
 function idle(){
+ if(suspended){
+  stage.textContent='Подход на паузе'
+  go.textContent='Продолжить'
+  return
+ }
  stage.textContent=needsTLS?'Для камеры нужен HTTPS':'Нажми «Включить камеру»'
  go.textContent=needsTLS?'Открыть через HTTPS':'Включить камеру'
  if(needsTLS)tip.textContent='На этой странице браузер не может запросить доступ. Перейди на защищённую версию сайта.'
@@ -73,12 +98,13 @@ go.onclick=async()=>{
  try{
   let media
   try{
-   media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:960}},audio:false})
+   media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:960},frameRate:{ideal:24,max:30}},audio:false})
   }catch(e){
    if(id!==generation||!['OverconstrainedError','TypeError'].includes(e.name))throw e
    media=await navigator.mediaDevices.getUserMedia({video:true,audio:false})
   }
   if(id!==generation){media.getTracks().forEach(x=>x.stop());return}
+  if(document.hidden){media.getTracks().forEach(x=>x.stop());stop();return}
   stream=media
   step='video'
   stream.getVideoTracks()[0].onended=()=>{if(id===generation)fail('Камера отключена. Подключи её и попробуй снова.')}
@@ -94,12 +120,23 @@ go.onclick=async()=>{
   $('article').classList.add('live')
   $('#badge').textContent='Камера включена'
   tip.textContent='Загружаем тренера…'
-  model ||= await load()
+  if(!model){
+   loading ||= load().finally(()=>{loading=null})
+   model=await loading
+  }
   if(id!==generation)return
   waiting=false
   active=true
   lastTime=-1
-  reset()
+  lastFrame=-Infinity
+  if(suspended){
+   start=performance.now()-suspended.elapsed
+   suspended=null
+   coach=new Coach(mode)
+   issue=''
+   hold=0
+  }else reset()
+  keepAwake(id)
   say(setup[mode],true)
   go.textContent='Завершить подход'
   clock=setInterval(()=>{let n=Math.floor((performance.now()-start)/1000);$('time').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')},250)
@@ -111,13 +148,19 @@ go.onclick=async()=>{
  }finally{clearTimeout(hint)}
 }
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden&&(active||stream)){stop();tip.textContent='Камера выключена при сворачивании. Включи её для нового подхода.'}
+ if(document.hidden&&(active||stream))pause()
 })
 function loop(t){
  if(!active)return
  try{
- if(video.currentTime!==lastTime&&video.readyState>=2){
- lastTime=video.currentTime;canvas.width=video.videoWidth;canvas.height=video.videoHeight
+ if(video.currentTime!==lastTime&&video.readyState>=2&&t-lastFrame>=50){
+ lastTime=video.currentTime
+ lastFrame=t
+ if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){
+  canvas.width=video.videoWidth
+  canvas.height=video.videoHeight
+  coach=new Coach(mode)
+ }else ctx.clearRect(0,0,canvas.width,canvas.height)
  const p=model.detectForVideo(video,performance.now()).landmarks[0]?.map(v=>({...v,x:v.x*canvas.width,y:v.y*canvas.height}))
  const r=coach.assess(p,t)
  $('#badge').textContent=r.metric?'В кадре':'Поиск позиции';$('#metric').textContent=r.metric||''
@@ -133,9 +176,8 @@ function loop(t){
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
  else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.'][mode]
  }}
- catch(err){stop();tip.textContent='Распознавание прервалось. Начни заново.';console.error(err);return}
+ catch(err){model?.close?.();model=null;stop();tip.textContent='Распознавание прервалось. Начни заново.';console.error(err);return}
  frame=requestAnimationFrame(loop)
 }
 reset();stop()
-window.addEventListener('pagehide',stop)
-
+window.addEventListener('pagehide',pause)
