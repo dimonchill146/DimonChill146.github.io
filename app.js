@@ -16,29 +16,103 @@ $('#sound').onclick=()=>{sound=!sound;$('#sound').setAttribute('aria-pressed',so
 function reset(){
  total=0;coach=new Coach(mode);$('output').textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
-tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i)return;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(active)say(setup[mode],true)})
+tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(needsTLS)idle();if(active)say(setup[mode],true)})
 function stop(){
- active=false;cancelAnimationFrame(frame);clearInterval(clock);stream?.getTracks().forEach(x=>x.stop());stream=null;video.srcObject=null;video.hidden=true;$('#stage').hidden=false;ctx.clearRect(0,0,canvas.width,canvas.height);$('#badge').textContent='Камера выключена';$('article').classList.remove('live');$('#metric').textContent='';window.speechSynthesis?.cancel()
- go.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4"/></svg>Начать тренировку'
+ ++generation;waiting=false;active=false;cancelAnimationFrame(frame);clearInterval(clock);stream?.getTracks().forEach(x=>x.stop());stream=null;video.srcObject=null;video.hidden=true;$('#stage').hidden=false;ctx.clearRect(0,0,canvas.width,canvas.height);$('#badge').textContent='Камера выключена';$('article').classList.remove('live');$('#metric').textContent='';window.speechSynthesis?.cancel()
+ idle()
 }
-reset();stop()
 async function load(){
  const {FilesetResolver,PoseLandmarker}=await import('./vision_bundle.mjs')
  return PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(location.origin),{baseOptions:{modelAssetPath:'/pose.task'},runningMode:'VIDEO',numPoses:1})
 }
-go.onclick=async()=>{
- if(active){stop();tip.textContent='Подход завершён. Повторений — '+total+'.';return}
- go.disabled=true;go.textContent='Запуск камеры…'
- try{
- stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960}},audio:false})
- video.srcObject=stream;await video.play();video.hidden=false;$('#stage').hidden=true;go.textContent='Загрузка тренера…'
- model ||= await load()
- active=true;lastTime=-1;reset();say(setup[mode],true);go.textContent='Завершить подход';$('article').classList.add('live')
- clock=setInterval(()=>{let n=Math.floor((performance.now()-start)/1000);$('time').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')},250)
- stream.getVideoTracks()[0].onended=()=>{stop();tip.textContent='Камера отключена.'};frame=requestAnimationFrame(loop)
- }catch(err){const camera=!stream;stop();tip.textContent=camera?'Камера недоступна. Открой ссылку в браузере, разреши доступ к камере и попробуй снова.':'Не удалось запустить тренера. Обнови страницу и попробуй снова.';console.error(err)}
- finally{go.disabled=false}
+const stage=$('#stage')
+const needsTLS=location.protocol==='http:'&&!window.isSecureContext
+let generation=0,waiting=false
+function idle(){
+ stage.textContent=needsTLS?'Для камеры нужен HTTPS':'Нажми «Включить камеру»'
+ go.textContent=needsTLS?'Открыть через HTTPS':'Включить камеру'
+ if(needsTLS)tip.textContent='На этой странице браузер не может запросить доступ. Перейди на защищённую версию сайта.'
 }
+function fail(message){
+ stop()
+ stage.textContent='Камера выключена'
+ tip.textContent=message
+ go.textContent='Попробовать снова'
+}
+function describe(err){
+ switch(err.name){
+ case 'SecurityError':
+ case 'NotAllowedError':return 'Разреши камеру для сайта через значок слева от адреса. Проверь также разрешение камеры у браузера в настройках устройства.'
+ case 'NotFoundError':return 'Камера не найдена. Проверь подключение камеры.'
+ case 'AbortError':
+ case 'NotReadableError':return 'Не удалось получить видео. Закрой приложения и вкладки, которые используют камеру.'
+ default:return 'Камера не запустилась. Открой сайт в Chrome или Safari и повтори попытку.'
+ }
+}
+go.onclick=async()=>{
+ if(needsTLS){location.assign(location.href.replace(/^http:/,'https:'));return}
+ if(active||waiting){
+  const done=active
+  stop()
+  tip.textContent=done?'Подход завершён. Повторений — '+total+'.':setup[mode]
+  return
+ }
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||document.featurePolicy?.allowsFeature('camera')===false){
+  fail('Открой сайт отдельной вкладкой в Chrome или Safari. В этом окне запрос камеры недоступен.')
+  return
+ }
+ const id=++generation
+ waiting=true
+ go.textContent='Отменить'
+ stage.textContent='Ожидаем доступ к камере'
+ tip.textContent='Выбери «Разрешить», когда браузер спросит о камере.'
+ let step='permission'
+ const hint=setTimeout(()=>{
+  if(id===generation&&step==='permission')tip.textContent='Нет запроса? Проверь разрешение камеры для сайта и браузера. Если открыл ссылку в мессенджере, перейди в Chrome или Safari.'
+ },8000)
+ try{
+  let media
+  try{
+   media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:960}},audio:false})
+  }catch(e){
+   if(id!==generation||!['OverconstrainedError','TypeError'].includes(e.name))throw e
+   media=await navigator.mediaDevices.getUserMedia({video:true,audio:false})
+  }
+  if(id!==generation){media.getTracks().forEach(x=>x.stop());return}
+  stream=media
+  step='video'
+  stream.getVideoTracks()[0].onended=()=>{if(id===generation)fail('Камера отключена. Подключи её и попробуй снова.')}
+  video.muted=true
+  video.playsInline=true
+  video.hidden=false
+  stage.hidden=true
+  video.srcObject=media
+  $('#badge').textContent='Запуск камеры…'
+  await video.play()
+  if(id!==generation)return
+  step='trainer'
+  $('article').classList.add('live')
+  $('#badge').textContent='Камера включена'
+  tip.textContent='Загружаем тренера…'
+  model ||= await load()
+  if(id!==generation)return
+  waiting=false
+  active=true
+  lastTime=-1
+  reset()
+  say(setup[mode],true)
+  go.textContent='Завершить подход'
+  clock=setInterval(()=>{let n=Math.floor((performance.now()-start)/1000);$('time').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')},250)
+  frame=requestAnimationFrame(loop)
+ }catch(err){
+  if(id!==generation)return
+  fail(step==='trainer'?'Камера работает, но тренер не загрузился. Проверь интернет и поддержку WebGL в браузере.':step==='video'?'Браузер не смог показать видео. Открой сайт в отдельной вкладке и попробуй снова.':describe(err))
+  console.error(err)
+ }finally{clearTimeout(hint)}
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&(active||stream)){stop();tip.textContent='Камера выключена при сворачивании. Включи её для нового подхода.'}
+})
 function loop(t){
  if(!active)return
  try{
@@ -62,4 +136,6 @@ function loop(t){
  catch(err){stop();tip.textContent='Распознавание прервалось. Начни заново.';console.error(err);return}
  frame=requestAnimationFrame(loop)
 }
+reset();stop()
 window.addEventListener('pagehide',stop)
+
