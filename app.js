@@ -1,9 +1,68 @@
-import {Coach} from './coach.mjs'
+import {Coach as OriginalCoach} from './coach.mjs'
+let absType=0
+class AbsCoach {
+ constructor(){this.phase=0;this.last=null;this.side=null;this.lost=null}
+ assess(p,t){
+  const score=i=>Math.min(...[11,23,25,27].map(j=>p?.[j+i]?.visibility||0))
+  const fail=()=>{this.phase=0;this.last=null;this.side=null;return {issue:'Ляг на спину боком к камере, согни колени.'}}
+  if(!p)return fail()
+  if(this.side===null)this.side=score(0)>=score(1)?0:1
+  const i=this.side
+  if(score(i)<.58)return fail()
+  const [s,h,k,a]=[11,23,25,27].map(j=>p[j+i])
+  const size=Math.hypot(s.x-h.x,s.y-h.y)
+  const leg=Math.hypot(k.x-h.x,k.y-h.y)
+  if(size<12||leg<12||Math.abs(k.x-h.x)<leg*.45||h.y-k.y<leg*.12)return fail()
+  const other=p[12-i]
+  if(other?.visibility>.58&&Math.hypot(s.x-other.x,s.y-other.y)>size*.65)return fail()
+  const direction=Math.sign(k.x-h.x)
+  const raw=Math.atan2(h.y-s.y,(h.x-s.x)*direction)*180/Math.PI
+  if(raw< -25||raw>155)return fail()
+  const lift=this.last=this.last===null?raw:raw*.65+this.last*.35
+  const result={issue:'',metric:'Подъём '+Math.round(lift)+'°'}
+  const target=absType===0?25:75
+  if(this.phase===0){if(lift<=12)this.phase=1;return result}
+  if(this.phase===1&&lift>=target){this.phase=2;this.start=t}
+  if(this.phase===2&&lift<=12){this.phase=1;if(t-this.start>=180){result.rep=true;result.cue='Повторение засчитано.'}}
+  return result
+ }
+}
+class Coach extends OriginalCoach {
+ constructor(mode){super(mode);if(mode===3)return new AbsCoach()}
+}
+const absTab=document.createElement('button')
+absTab.textContent='Пресс'
+document.querySelector('nav').append(absTab)
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')],video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d'),tip=$('#tip'),go=$('#go')
 let mode=0,coach,stream,model,sound=true,active=false,total=0,start,lastTime=-1,frame,clock,spoken=0,issue='',since=0,hold=0
 const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку, ближе к полу. Проверь, что видны кисти и стопы.','Поставь камеру немного сбоку. В кадре должны быть видны лицо, кисти и таз.']
 const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Тренер оценивает положение таза относительно плеч и лодыжек и сгибание локтя.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
 const sources=['https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/','https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/','https://www.marines.mil/Portals/1/Publications/FM%2021-20%20W%20CH%201.pdf#page=116']
+setup.push('Ляг на спину боком к камере, согни колени. В кадре должны быть плечи, таз и ноги.')
+guide.push('Выбери скручивания или подъём до коленей. Поднимай корпус плавно и возвращайся в исходное положение.')
+sources.push('https://www.acefitness.org/resources/everyone/exercise-library/')
+const absSwitch=document.createElement('div')
+absSwitch.className='row'
+absSwitch.hidden=true
+absSwitch.style.display='none'
+const absButtons=['Скручивания','До коленей'].map((name,i)=>{
+ const b=document.createElement('button')
+ b.textContent=name
+ b.setAttribute('aria-pressed',String(i===0))
+ b.style.background=i===0?'#37383b':''
+ b.onclick=()=>{
+  if(mode!==3||waiting||absType===i)return
+  absType=i
+  absButtons.forEach((x,j)=>{x.setAttribute('aria-pressed',String(i===j));x.style.background=i===j?'#37383b':''})
+  suspended=null
+  reset()
+ }
+ absSwitch.append(b)
+ return b
+})
+$('#tip').before(absSwitch)
+absTab.addEventListener('click',()=>{if(!waiting){absSwitch.hidden=false;absSwitch.style.display='flex'}})
+tabs.slice(0,3).forEach(b=>b.addEventListener('click',()=>{if(!waiting){absSwitch.hidden=true;absSwitch.style.display='none'}}))
 $('#help').onclick=()=>{$('#name').textContent=tabs[mode].textContent;$('#details').textContent=guide[mode]+' Счётчик учитывает и неполные движения с возвратом в исходную позицию.';$('#source').href=sources[mode];$('dialog').showModal()}
 $('#close').onclick=()=>$('dialog').close()
 function say(msg,force=false){
@@ -208,7 +267,7 @@ function loop(t){
  if(issue!==r.issue){issue=r.issue;since=t}
  if(r.rep){$('output').textContent=++total;hold=t+2300;if(/цели|Неполное|Проверь|таз|раскачки/.test(r.cue))say(r.cue,true);else tip.textContent=r.cue}
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
- else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.'][mode]
+ else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.','Поднимай корпус плавно.'][mode]
  }}
  catch(err){model?.close?.();model=null;stop();tip.textContent='Распознавание прервалось. Начни заново.';console.error(err);return}
  frame=requestAnimationFrame(loop)
