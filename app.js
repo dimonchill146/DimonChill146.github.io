@@ -1,29 +1,41 @@
 import {Coach as OriginalCoach} from './coach.mjs'
 let absType=0
 class AbsCoach {
- constructor(){this.phase=0;this.last=null;this.side=null;this.lost=null}
+ constructor(){this.phase=0;this.last=null;this.side=null;this.lost=null;this.base=null;this.direction=null}
  assess(p,t){
-  const score=i=>Math.min(...[11,23,25,27].map(j=>p?.[j+i]?.visibility||0))
-  const fail=()=>{this.phase=0;this.last=null;this.side=null;return {issue:'Ляг на спину боком к камере, согни колени.'}}
+  const score=i=>Math.min(...[11,23,25].map(j=>p?.[j+i]?.visibility||0))
+  const fail=()=>{
+   if(this.lost===null)this.lost=t
+   if(t-this.lost>600){this.phase=0;this.last=null;this.side=null;this.base=null;this.direction=null}
+   return {issue:'Ляг на спину боком к камере, согни колени.'}
+  }
   if(!p)return fail()
-  if(this.side===null)this.side=score(0)>=score(1)?0:1
+  if(this.side===null||score(this.side)<.45)this.side=score(0)>=score(1)?0:1
   const i=this.side
-  if(score(i)<.58)return fail()
-  const [s,h,k,a]=[11,23,25,27].map(j=>p[j+i])
+  if(score(i)<.45)return fail()
+  const [s,h,k]=[11,23,25].map(j=>p[j+i])
   const size=Math.hypot(s.x-h.x,s.y-h.y)
   const leg=Math.hypot(k.x-h.x,k.y-h.y)
-  if(size<12||leg<12||Math.abs(k.x-h.x)<leg*.45||h.y-k.y<leg*.12)return fail()
+  if(size<12||leg<12)return fail()
   const other=p[12-i]
-  if(other?.visibility>.58&&Math.hypot(s.x-other.x,s.y-other.y)>size*.65)return fail()
-  const direction=Math.sign(k.x-h.x)
-  const raw=Math.atan2(h.y-s.y,(h.x-s.x)*direction)*180/Math.PI
-  if(raw< -25||raw>155)return fail()
-  const lift=this.last=this.last===null?raw:raw*.65+this.last*.35
-  const result={issue:'',metric:'Подъём '+Math.round(lift)+'°'}
-  const target=absType===0?25:75
-  if(this.phase===0){if(lift<=12)this.phase=1;return result}
-  if(this.phase===1&&lift>=target){this.phase=2;this.start=t}
-  if(this.phase===2&&lift<=12){this.phase=1;if(t-this.start>=180){result.rep=true;result.cue='Повторение засчитано.'}}
+  if(other?.visibility>.65&&Math.hypot(s.x-other.x,s.y-other.y)>size*.8)return fail()
+  if(this.direction===null){
+   if(Math.abs(h.x-s.x)<size*.65||Math.abs(h.y-s.y)>size*.65)return fail()
+   this.direction=Math.sign(h.x-s.x)
+  }
+  const raw=Math.atan2(h.y-s.y,(h.x-s.x)*this.direction)*180/Math.PI
+  this.lost=null
+  const lift=this.last=this.last===null?raw:raw*.8+this.last*.2
+  if(this.base===null)this.base=lift
+  const delta=lift-this.base
+  const result={issue:'',metric:'Подъём '+Math.round(delta)+'°'}
+  const target=absType===0?18:55
+  if(this.phase===0){
+   if(delta<=8){this.base=Math.min(this.base,lift);this.phase=1}
+   return result
+  }
+  if(this.phase===1&&delta>=target){this.phase=2;this.start=t}
+  if(this.phase===2&&delta<=8){this.phase=1;if(t-this.start>=120){result.rep=true;result.cue='Повторение засчитано.'}}
   return result
  }
 }
