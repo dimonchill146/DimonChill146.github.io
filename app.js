@@ -25,7 +25,7 @@ class AbsCoach {
   }
   const raw=Math.atan2(h.y-s.y,(h.x-s.x)*this.direction)*180/Math.PI
   this.lost=null
-  const lift=this.last=this.last===null?raw:raw*.8+this.last*.2
+  const lift=this.last=this.last===null?raw:raw*.95+this.last*.05
   if(this.base===null)this.base=lift
   const delta=lift-this.base
   const result={issue:'',metric:'Подъём '+Math.round(delta)+'°'}
@@ -38,7 +38,7 @@ class AbsCoach {
   }
   if(this.phase===1&&delta<0)this.base=lift
   if(this.phase===1&&(delta>=target||nearKnee)){this.phase=2;this.start=t}
-  if(this.phase===2&&delta<=5){this.phase=1;if(t-this.start>=80){result.rep=true;result.cue='Повторение засчитано.'}}
+  if(this.phase===2&&delta<=5){this.phase=1;result.rep=true;result.cue='Повторение засчитано.'}
   return result
  }
 }
