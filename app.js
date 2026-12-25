@@ -23,21 +23,21 @@ class AbsCoach {
    if(Math.abs(h.x-s.x)<size*.65||Math.abs(h.y-s.y)>size*.65)return fail()
    this.direction=Math.sign(h.x-s.x)
   }
-  const raw=Math.atan2(h.y-s.y,(h.x-s.x)*this.direction)*180/Math.PI
+  const ux=s.x-h.x,uy=s.y-h.y,vx=k.x-h.x,vy=k.y-h.y
+  const hipAngle=Math.atan2(Math.abs(ux*vy-uy*vx),ux*vx+uy*vy)*180/Math.PI
+  const raw=180-hipAngle
   this.lost=null
   const lift=this.last=this.last===null?raw:raw*.95+this.last*.05
   if(this.base===null)this.base=lift
   const delta=lift-this.base
-  const result={issue:'',metric:'Подъём '+Math.round(delta)+'°'}
-  const target=absType===0?10:32
-  const elbow=p[13+i]
-  const nearKnee=absType===1&&elbow?.visibility>.45&&Math.hypot(elbow.x-k.x,elbow.y-k.y)<Math.max(size,leg)*.35&&delta>=12
+  const result={issue:'',metric:'Сгиб корпуса '+Math.round(delta)+'°'}
+  const target=absType===0?15:35
   if(this.phase===0){
    if(delta<=8){this.base=Math.min(this.base,lift);this.phase=1}
    return result
   }
-  if(this.phase===1&&delta<0)this.base=lift
-  if(this.phase===1&&(delta>=target||nearKnee)){this.phase=2;this.start=t}
+  if(this.phase===1&&delta<0)this.base=Math.max(this.base-2,lift)
+  if(this.phase===1&&delta>=target){this.phase=2;this.start=t}
   if(this.phase===2&&delta<=5){this.phase=1;result.rep=true;result.cue='Повторение засчитано.'}
   return result
  }
