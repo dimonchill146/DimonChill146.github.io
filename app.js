@@ -29,13 +29,16 @@ class AbsCoach {
   if(this.base===null)this.base=lift
   const delta=lift-this.base
   const result={issue:'',metric:'Подъём '+Math.round(delta)+'°'}
-  const target=absType===0?18:55
+  const target=absType===0?10:32
+  const elbow=p[13+i]
+  const nearKnee=absType===1&&elbow?.visibility>.45&&Math.hypot(elbow.x-k.x,elbow.y-k.y)<Math.max(size,leg)*.35&&delta>=12
   if(this.phase===0){
    if(delta<=8){this.base=Math.min(this.base,lift);this.phase=1}
    return result
   }
-  if(this.phase===1&&delta>=target){this.phase=2;this.start=t}
-  if(this.phase===2&&delta<=8){this.phase=1;if(t-this.start>=120){result.rep=true;result.cue='Повторение засчитано.'}}
+  if(this.phase===1&&delta<0)this.base=lift
+  if(this.phase===1&&(delta>=target||nearKnee)){this.phase=2;this.start=t}
+  if(this.phase===2&&delta<=5){this.phase=1;if(t-this.start>=80){result.rep=true;result.cue='Повторение засчитано.'}}
   return result
  }
 }
