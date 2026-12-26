@@ -167,7 +167,9 @@ function poseColor(r,t){
  return t<flashUntil?flashColor:white
 }
 
+let ranked=0,rankOwner=null
 function reset(){
+ ranked=0;rankOwner=active&&mode===1?friends.owner():null
  flashUntil=0; pulse?.cancel()
  total=0;restoreTarget();coach=new Coach(mode);counter.textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
@@ -247,6 +249,10 @@ async function openCamera(automatic){
   const done=active
   stop()
   tip.textContent=done?'Подход завершён. Повторений — '+total+'.':setup[mode]
+  if(done&&mode===1&&rankOwner&&rankOwner===friends.owner()){
+   tip.textContent+=' Для рейтинга: '+ranked+'.'
+   if(ranked)friends.finish(rankOwner,ranked)
+  }
   return
  }
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||document.featurePolicy?.allowsFeature('camera')===false){
@@ -380,21 +386,168 @@ function loop(t){
  for(let j of [a,b]){ctx.beginPath();ctx.arc(p[j].x,p[j].y,ctx.lineWidth*1.9,0,7);ctx.fill()}
  }}
  if(issue!==r.issue){issue=r.issue;since=t}
- if(r.rep){showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
+ if(r.rep){if(mode===1&&coach.min<=108)ranked++;showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
  else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.','Поднимай корпус плавно.'][mode]
  }}
  catch(err){model?.close?.();model=null;stop();tip.textContent='Распознавание прервалось. Начни заново.';console.error(err);return}
  frame=requestAnimationFrame(loop)
 }
+const friends=initFriends()
 reset();stop()
 window.addEventListener('pagehide',pause)
 
-if(mobile&&!needsTLS){
+if(mobile&&!needsTLS&&!$('#friends')?.open){
  if(!document.hidden)openCamera(true)
  else document.addEventListener('visibilitychange',function firstView(){
   if(document.hidden)return
   document.removeEventListener('visibilitychange',firstView)
   if(generation===1)openCamera(true)
  })
+}
+
+function initFriends(){
+ if(!$('#friends'))return {owner:()=>null,finish:()=>{}}
+ const empty={owner:null,queue:[]}
+ const dialog=$('#friends'),msg=$('#frMsg'),slot='rm.friends.1'
+ const read=()=>{try{return JSON.parse(localStorage.getItem(slot))||empty}catch{return empty}}
+ const write=value=>localStorage.setItem(slot,JSON.stringify(value))
+ let invite=new URLSearchParams(location.hash.slice(1)).get('friend')||''
+ let display=null,loading=false,sending=false,timer
+ const notify=t=>{msg.textContent=t;dialog.scrollTop=0}
+ const keygen=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
+ async function api(action,key,props={}){
+  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),20000)
+  try{
+   const r=await fetch('https://reps-more-friends.dimicecool.chatgpt.site/friends',{method:'POST',referrerPolicy:'no-referrer',credentials:'omit',cache:'no-store',body:JSON.stringify({key,action,...props}),signal:ctrl.signal})
+   const data=await r.json()
+   if(!r.ok||data.error)throw Object.assign(new Error(data.error||'Ошибка сервера'),{known:true,status:r.status})
+   return data
+  }catch(e){if(e.known)throw e;throw new Error('Нет связи с рейтингом. Проверь интернет и попробуй снова.')}
+  finally{clearTimeout(timeout)}
+ }
+ const el=(parent,tag,text,cls='')=>{
+  const x=document.createElement(tag);x.textContent=text;x.className=cls;parent.append(x);return x
+ }
+ const btn=(row,t,fn)=>{const b=el(row,'button',t);b.type='button';b.onclick=fn}
+ function draw(data){
+  const owner=read().owner
+  $('#frGuest').hidden=!!owner
+  $('#frMember').hidden=!owner
+  if(!owner)return
+  $('#mycode').textContent=owner.id
+  const board=$('#board'),pending=$('#pending'),manage=$('#manage')
+  board.replaceChildren();pending.replaceChildren();manage.replaceChildren()
+  if(!data||data.me.id!==owner.id)return
+  let rank=0,prev=-1,index=0
+  for(const person of data.people){
+   const {id,nick,kind,total}=person
+   if(kind==='me'||kind==='friend'){
+    index++;if(prev!==total)rank=index
+    prev=total
+    const row=el(board,'div','','entry'+(kind==='me'?' mine':''))
+    el(row,'small',String(rank));el(row,'span',nick+(kind==='me'?' (ты)':''));el(row,'b',String(total))
+    if(kind==='me')continue
+   }
+   const row=el(kind==='friend'?manage:pending,'div','','entry')
+   el(row,'span',nick+(kind==='out'?' · заявка отправлена':kind==='in'?' · хочет добавить тебя':''))
+   if(kind==='in')btn(row,'Принять',()=>run('accept',{code:id}))
+   btn(row,kind==='out'?'Отменить':kind==='in'?'Отклонить':'Удалить',()=>{
+    if(kind!=='friend'||confirm('Удалить из друзей: '+nick+'?'))run('remove',{code:id})
+   })
+  }
+  if(index===1)el(board,'p','Пригласи друзей по ссылке или введи их код.')
+ }
+ function logout(){
+  localStorage.removeItem(slot);display=null;draw(null);notify('');$('#profileOpts').open=false
+  $('#nick').value='';$('#loginKey').value='';$('#friendCode').value=''
+ }
+ async function run(action,props={},key=read().owner?.key){
+  if(loading||!key)return
+  const initial=read().owner?.key
+  loading=true
+  notify('Загрузка…')
+  try{
+   const data=await api(action,key,props)
+   if(initial!==read().owner?.key)return
+   if(data.deleted){logout();notify('Профиль удалён');return}
+   if(!initial)write({owner:{id:data.me.id,key},queue:[]})
+   if(action==='request'){
+    invite='';$('#friendCode').value=''
+    if(location.hash.startsWith('#friend='))history.replaceState(null,'',location.pathname+location.search)
+   }
+   display=data;draw(data)
+   $('#loginKey').value=''
+   if(invite)$('#friendCode').value=invite
+   if(action==='register')$('#profileOpts').open=true
+   notify(data.notice||(invite?'Код друга уже введён. Нажми «Добавить».':action==='register'?'Профиль создан. Сохрани личный ключ в разделе «Профиль и вход».':read().queue.length?'Есть подходы, ожидающие отправки.':''))
+  }catch(e){
+   if(e.status===401&&initial===read().owner?.key&&initial)logout()
+   notify(e.message)
+  }finally{loading=false}
+ }
+ async function flush(){
+  if(sending)return
+  sending=true
+  try{
+   while(read().owner&&read().queue.length){
+    const {owner,queue}=read(),item=queue[0]
+    await api('score',owner.key,item)
+    const now=read()
+    if(now.owner?.id!==owner.id)break
+    write({...now,queue:now.queue.filter(x=>x.batch!==item.batch)})
+   }
+   if(dialog.open&&!loading)run('state')
+  }catch{
+   if(dialog.open)notify('Подход сохранён на устройстве. Повторим отправку позже.')
+   clearTimeout(timer);timer=setTimeout(flush,45000)
+  }finally{sending=false}
+ }
+ function finish(id,reps){
+  try{
+   const state=read()
+   if(state.owner?.id!==id)return
+   while(reps>0){state.queue.push({batch:crypto.randomUUID(),reps:Math.min(reps,1000)});reps-=1000}
+   write(state);flush()
+  }catch{tip.textContent+=' Не удалось сохранить результат в рейтинге.'}
+ }
+ function open(){
+  if(!dialog.open)dialog.showModal()
+  draw(display);notify('')
+  if(invite)$('#friendCode').value=invite
+  if(read().owner){if(read().queue.length)flush();else run('state')}
+  else if(invite)notify('Тебя пригласили в друзья. Создай профиль или войди по ключу.')
+ }
+ $('#ranking').onclick=open
+ $('#frClose').onclick=()=>dialog.close()
+ $('#refresh').onclick=()=>read().queue.length?flush():run('state')
+ $('#signup').onsubmit=e=>{
+  e.preventDefault()
+  if(loading||read().owner)return
+  try{write(empty)}catch{notify('Разреши хранение данных сайта для регистрации.');return}
+  run('register',{nick:$('#nick').value.trim()},keygen())
+ }
+ $('#signin').onsubmit=e=>{e.preventDefault();run('state',{},$('#loginKey').value.trim())}
+ $('#addFriend').onsubmit=e=>{
+  e.preventDefault()
+  const code=$('#friendCode').value.trim().split('#friend=').pop().replace(/[\s-]/g,'').toUpperCase()
+  run('request',{code})
+ }
+ async function copy(value,personal=false){
+  try{await navigator.clipboard.writeText(value);notify(personal?'Ключ скопирован. Храни его в секрете.':'Ссылка скопирована')}
+  catch{prompt(personal?'Сохрани ключ в надёжном месте':'Скопируй ссылку',value)}
+ }
+ $('#copyInvite').onclick=()=>copy('https://reps-more.ru/#friend='+read().owner.id)
+ $('#copyKey').onclick=()=>copy(read().owner.key,true)
+ $('#signout').onclick=()=>{
+  if(read().queue.length){notify('Сначала отправь сохранённые подходы кнопкой «Обновить».');return}
+  if(confirm('Ты сохранил личный ключ? Без него вернуться в профиль не получится. Выйти?'))logout()
+ }
+ $('#erase').onclick=()=>{if(confirm('Удалить профиль, список друзей и результаты навсегда?'))run('delete')}
+ window.addEventListener('online',()=>{if(read().queue.length)flush()})
+ window.addEventListener('storage',e=>{if(e.key===slot&&dialog.open)open()})
+ window.addEventListener('hashchange',()=>{invite=new URLSearchParams(location.hash.slice(1)).get('friend')||'';if(invite)open()})
+ if(invite)open()
+ if(read().queue.length)flush()
+ return {owner:()=>read().owner?.id,finish}
 }
