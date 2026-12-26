@@ -167,11 +167,57 @@ function poseColor(r,t){
  return t<flashUntil?flashColor:white
 }
 
+let restAt=0,anchor=null,hanging=false,sinceEnd=null,lastPose=0
+function restartRules(){
+ restAt=anchor=sinceEnd=null;hanging=false;lastPose=0
+}
+function timedOut(t){
+ if(active&&restAt!=null&&t-restAt>15000&&(mode===0||mode===3)){
+  stop();say('Отдых больше 15 секунд. Подход завершён. Повторений: '+total,true)
+  return true
+ }
+ return false
+}
+function endRule(p,t,r){
+ if(mode===0||mode===3){
+  if(timedOut(t))return true
+  const angle=mode===0?coach.last:Number(r.metric?.match(/\d+/)?.[0])
+  if(r.metric&&Number.isFinite(angle)&&(total||r.rep||coach.phase===2||coach.frames>0)){
+   if(anchor==null||r.rep||Math.abs(angle-anchor)>=(mode===0?12:9)){
+    anchor=angle;restAt=t
+   }
+  }
+  return false
+ }
+ if(t-lastPose>300)sinceEnd=null
+ lastPose=t
+ let hit=false
+ if(mode===1&&p&&coach.side!=null&&coach.phase&&r.metric){
+  const [s,w,h]=[11,15,23].map(j=>p[j+coach.side])
+  const size=Math.hypot(s.x-h.x,s.y-h.y)
+  hit=h.visibility>.42&&coach.last<100&&Math.abs(w.y-s.y)<.19*size&&Math.abs(s.y-h.y)<.36*size
+ }
+ if(mode===2&&p){
+  const hands=[0,1].filter(i=>p[11+i]?.visibility>.55&&p[15+i]?.visibility>.55&&p[23+i]?.visibility>.5)
+  const height=i=>(p[15+i].y-p[11+i].y)/Math.max(12,p[23+i].y-p[11+i].y)
+  if(hands.some(i=>height(i)<-.55)&&r.metric)hanging=true
+  hit=(hanging||total>0)&&hands.length>0&&hands.every(i=>height(i)>.08)
+ }
+ if(!hit){sinceEnd=null;return false}
+ sinceEnd??=t
+ if(t-sinceEnd<(mode===1?150:250))return false
+ stop()
+ if(mode===1){
+  ranked=total=0;counter.textContent=0;renderProgress()
+  say('Похоже, грудь коснулась пола. Подход обнулён.',true)
+ }else say('Ты отпустил турник. Подход завершён. Повторений: '+total,true)
+ return true
+}
 let ranked=0,rankOwner=null
 function reset(){
  ranked=0;rankOwner=active&&mode===1?friends.owner():null
  flashUntil=0; pulse?.cancel()
- total=0;restoreTarget();coach=new Coach(mode);counter.textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
+ total=0;restoreTarget();restartRules();coach=new Coach(mode);counter.textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
 tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active&&!stream)idle();if(active)say(setup[mode],true)})
 let suspended=null,lock=null,loading=null,lastFrame=-Infinity
@@ -327,14 +373,14 @@ async function begin(id){
   if(suspended){
    start=performance.now()-suspended.elapsed
    suspended=null
-   coach=new Coach(mode)
+   restartRules();coach=new Coach(mode)
    issue=''
    hold=0
   }else reset()
   keepAwake(id)
   say(setup[mode],true)
   go.textContent='Завершить подход'
-  clock=setInterval(()=>{let n=Math.floor((performance.now()-start)/1000);$('time').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')},250)
+  clock=setInterval(()=>{if(timedOut(performance.now()))return;let n=Math.floor((performance.now()-start)/1000);$('time').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')},250)
   frame=requestAnimationFrame(loop)
  }catch(err){
   if(id!==generation)return
@@ -352,7 +398,7 @@ function reframe(){
  settleUntil=performance.now()+240
  ctx.clearRect(0,0,canvas.width,canvas.height)
  if(active){
-  coach=new Coach(mode)
+  restartRules();coach=new Coach(mode)
   flashUntil=hold=0
   issue=''
   $('#metric').textContent=''
@@ -373,10 +419,11 @@ function loop(t){
  if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){
   canvas.width=video.videoWidth
   canvas.height=video.videoHeight
-  coach=new Coach(mode)
+  restartRules();coach=new Coach(mode)
  }else ctx.clearRect(0,0,canvas.width,canvas.height)
  const p=model.detectForVideo(video,performance.now()).landmarks[0]?.map(v=>({...v,x:v.x*canvas.width,y:v.y*canvas.height}))
  const r=coach.assess(p,t)
+ if(endRule(p,t,r))return
  $('#badge').textContent=r.metric?'В кадре':'Поиск позиции';$('#metric').textContent=r.metric||''
  if(p){
  ctx.strokeStyle=ctx.fillStyle=poseColor(r,t);ctx.lineWidth=Math.max(canvas.width,canvas.height)/370
