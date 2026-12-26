@@ -87,8 +87,74 @@ function say(msg,force=false){
  const u=new SpeechSynthesisUtterance(msg);u.lang='ru-RU';speechSynthesis.speak(u)
 }
 $('#sound').onclick=()=>{sound=!sound;$('#sound').setAttribute('aria-pressed',sound);$('#waves').setAttribute('d',sound?'M16 8q4 4 0 8m3-11q7 7 0 14':'M16 9l6 6m0-6-6 6');if(sound)say(tip.textContent,true);else window.speechSynthesis?.cancel()}
+const counter=$('output')
+const goalButton=$('#goal')
+const goalDialog=$('#goalDialog')
+const progress=$('#progress')
+const targetInput=$('#target')
+const goals=new Map()
+const goalKey=()=> 'more-reps.goal.'+(mode===3?'abs-'+absType:mode)
+let target=0, flashUntil=0, flashColor='',pulse
+function renderProgress(){
+ if(!goalButton)return
+ const reached=target>0&&total>=target
+ goalButton.textContent=target?(reached?'✓ Цель выполнена · '+target:'Цель · '+target):'Задать цель'
+ goalButton.classList.toggle('reached',reached)
+ progress.hidden=!target
+ progress.max=target||1
+ progress.value=Math.min(total,target)
+}
+function restoreTarget(){
+ const key=goalKey()
+ let value=goals.get(key)
+ if(value===undefined){
+  try{value=Number(localStorage.getItem(key))}catch{}
+ }
+ target=Number.isInteger(value)&&value>=1&&value<=999?value:0
+ renderProgress()
+}
+function saveTarget(n){
+ if(!Number.isInteger(n)||n<0||n>999)return
+ target=n
+ goals.set(goalKey(),n)
+ try{localStorage.setItem(goalKey(),String(n))}catch{}
+ renderProgress()
+ goalDialog.close()
+}
+if(goalButton){
+ goalButton.onclick=()=>{
+  targetInput.value=target||''
+  goalDialog.showModal()
+  targetInput.focus()
+  targetInput.select()
+ }
+ $('#goalForm').onsubmit=e=>{e.preventDefault();saveTarget(targetInput.valueAsNumber)}
+ $('#noGoal').onclick=()=>saveTarget(0)
+ $('#dismissGoal').onclick=()=>goalDialog.close()
+}
+function showRep(){
+ counter.textContent=++total
+ renderProgress()
+ pulse?.cancel()
+ if(counter.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  pulse=counter.animate([{transform:'scale(1)'},{transform:'scale(1.13)',offset:.32},{transform:'scale(1)'}],{duration:270,easing:'ease-out'})
+ }
+}
+const needsCorrection=cue=>/цели|Неполное|Проверь|таз|раскачки/.test(cue)
+function poseColor(r,t){
+ const orange='#efa05d',white='#f6f6f4',green='#83c79b'
+ if(!r.metric)return white
+ if(r.rep){
+  flashUntil=t+680
+  flashColor=r.issue||needsCorrection(r.cue)?orange:green
+ }
+ if(r.issue)return orange
+ return t<flashUntil?flashColor:white
+}
+
 function reset(){
- total=0;coach=new Coach(mode);$('output').textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
+ flashUntil=0; pulse?.cancel()
+ total=0;restoreTarget();coach=new Coach(mode);counter.textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
 tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active&&!stream)idle();if(active)say(setup[mode],true)})
 let suspended=null,lock=null,loading=null,lastFrame=-Infinity
@@ -273,14 +339,14 @@ function loop(t){
  const r=coach.assess(p,t)
  $('#badge').textContent=r.metric?'В кадре':'Поиск позиции';$('#metric').textContent=r.metric||''
  if(p){
- ctx.strokeStyle='#ffcf68';ctx.fillStyle='#ffcf68';ctx.lineWidth=canvas.width/330
+ ctx.strokeStyle=ctx.fillStyle=poseColor(r,t);ctx.lineWidth=canvas.width/330
  for(const [a,b] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28]]){
  if(Math.min(p[a].visibility,p[b].visibility)<.58)continue
  ctx.beginPath();ctx.moveTo(p[a].x,p[a].y);ctx.lineTo(p[b].x,p[b].y);ctx.stroke()
  for(let j of [a,b]){ctx.beginPath();ctx.arc(p[j].x,p[j].y,ctx.lineWidth*1.9,0,7);ctx.fill()}
  }}
  if(issue!==r.issue){issue=r.issue;since=t}
- if(r.rep){$('output').textContent=++total;hold=t+2300;if(/цели|Неполное|Проверь|таз|раскачки/.test(r.cue))say(r.cue,true);else tip.textContent=r.cue}
+ if(r.rep){showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
  else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.','Поднимай корпус плавно.'][mode]
  }}
