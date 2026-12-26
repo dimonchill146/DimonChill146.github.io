@@ -1,4 +1,4 @@
-import {Coach as OriginalCoach} from './coach.mjs'
+import {Coach as OriginalCoach} from './coach.mjs?v=11'
 let absType=0
 class AbsCoach {
  constructor(){this.phase=0;this.last=null;this.side=null;this.lost=null;this.base=null;this.direction=null}
@@ -50,8 +50,8 @@ absTab.textContent='Пресс'
 document.querySelector('nav').append(absTab)
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')],video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d'),tip=$('#tip'),go=$('#go')
 let mode=0,coach,stream,model,sound=true,active=false,total=0,start,lastTime=-1,frame,clock,spoken=0,issue='',since=0,hold=0
-const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку, ближе к полу. Проверь, что видны кисти и стопы.','Поставь камеру немного сбоку. В кадре должны быть видны лицо, кисти и таз.']
-const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Тренер оценивает положение таза относительно плеч и лодыжек и сгибание локтя.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
+const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. В кадре должны быть плечо, локоть, кисть и таз.','Поставь камеру немного сбоку. В кадре должны быть видны лицо, кисти и таз.']
+const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Если видны лодыжки, тренер также проверяет положение таза.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
 const sources=['https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/','https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/','https://www.marines.mil/Portals/1/Publications/FM%2021-20%20W%20CH%201.pdf#page=116']
 setup.push('Ляг на спину боком к камере, согни колени. В кадре должны быть плечи, таз и ноги.')
 guide.push('Выбери скручивания или подъём до коленей. Поднимай корпус плавно и возвращайся в исходное положение.')
@@ -250,7 +250,7 @@ async function openCamera(automatic){
  try{
   let media
   try{
-   media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:960},frameRate:{ideal:24,max:30}},audio:false})
+   media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:960},height:{ideal:720},resizeMode:{ideal:'none'},frameRate:{ideal:24,max:30}},audio:false})
   }catch(e){
    if(id!==generation||!['OverconstrainedError','TypeError'].includes(e.name))throw e
    media=await navigator.mediaDevices.getUserMedia({video:true,audio:false})
@@ -324,10 +324,29 @@ async function begin(id){
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden&&(active||stream))pause()
 })
+// Use the decoded frame dimensions, independent of the screen aspect ratio.
+let settleUntil=0
+function reframe(){
+ if(!stream)return
+ settleUntil=performance.now()+240
+ ctx.clearRect(0,0,canvas.width,canvas.height)
+ if(active){
+  coach=new Coach(mode)
+  flashUntil=hold=0
+  issue=''
+  $('#metric').textContent=''
+  $('#badge').textContent='Поиск позиции'
+ }
+ if(video.paused&&!document.hidden)video.play().catch(()=>{if(stream&&video.paused)pause()})
+}
+video.addEventListener('resize',reframe)
+const orientation=matchMedia('(orientation: landscape)')
+if(orientation.addEventListener)orientation.addEventListener('change',reframe)
+else orientation.addListener(reframe)
 function loop(t){
  if(!active)return
  try{
- if(video.currentTime!==lastTime&&video.readyState>=2&&t-lastFrame>=50){
+ if(t>=settleUntil&&video.videoWidth&&video.videoHeight&&video.currentTime!==lastTime&&video.readyState>=2&&t-lastFrame>=50){
  lastTime=video.currentTime
  lastFrame=t
  if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){
@@ -339,9 +358,9 @@ function loop(t){
  const r=coach.assess(p,t)
  $('#badge').textContent=r.metric?'В кадре':'Поиск позиции';$('#metric').textContent=r.metric||''
  if(p){
- ctx.strokeStyle=ctx.fillStyle=poseColor(r,t);ctx.lineWidth=canvas.width/330
+ ctx.strokeStyle=ctx.fillStyle=poseColor(r,t);ctx.lineWidth=Math.max(canvas.width,canvas.height)/370
  for(const [a,b] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28]]){
- if(Math.min(p[a].visibility,p[b].visibility)<.58)continue
+ if(Math.min(p[a].visibility,p[b].visibility)<(mode===1 ? .42 : .58))continue
  ctx.beginPath();ctx.moveTo(p[a].x,p[a].y);ctx.lineTo(p[b].x,p[b].y);ctx.stroke()
  for(let j of [a,b]){ctx.beginPath();ctx.arc(p[j].x,p[j].y,ctx.lineWidth*1.9,0,7);ctx.fill()}
  }}
