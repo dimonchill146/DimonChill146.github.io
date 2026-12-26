@@ -36,12 +36,54 @@ section>*{min-width:0}
  #go{padding:12px;font-size:15px}footer{grid-column:1/3;margin:10px}
  #badge,#metric{font-size:11px;top:8px;padding:5px 8px}
 }
+.nums{border:0;padding:0;align-items:center;font-variant-numeric:tabular-nums}
+.nums div{display:block}
+.nums div:last-child{text-align:right}
+output{width:max-content;font-size:clamp(72px,8vw,96px);line-height:1.04;letter-spacing:-.05em;transform-origin:15% 50%}
+time{font-size:clamp(22px,2.7vw,32px);letter-spacing:-.04em}
+.goalRow{display:flex;align-items:center;gap:12px;min-height:44px}
+#goal{padding:0;min-height:44px;font-size:14px;color:#ffcf68;white-space:nowrap}
+#goal:hover{background:none;text-decoration:underline}
+#goal.reached{color:#83c79b}
+progress{appearance:none;flex:1;min-width:0;width:0;height:4px;border:0;border-radius:4px;overflow:hidden;background:#3c3e42;accent-color:#ffcf68}
+progress::-webkit-progress-bar{background:#3c3e42}
+progress::-webkit-progress-value{background:#ffcf68;border-radius:4px;transition:width .22s}
+progress::-moz-progress-bar{background:#ffcf68}
+.reached+progress::-webkit-progress-value{background:#83c79b}
+.reached+progress::-moz-progress-bar{background:#83c79b}
+.coach{border-top:1px solid #37383b;padding-top:16px;margin-top:0}
+#goalDialog{width:min(340px,92vw);padding:18px}
+#goalDialog strong{font-size:21px}
+#target{display:block;width:100%;margin:8px 0 16px;padding:12px;border:1px solid #505156;border-radius:10px;background:#17181a;color:white;font:600 26px Arial}
+#target:focus{outline:2px solid #ffcf68}
+#goalForm label{color:#ccc;font-size:14px}
+#goalForm button[type=submit]{background:#ffcf68;color:#171510;font-weight:bold}
+@media(max-width:760px){
+ output{font-size:clamp(52px,15vw,68px);margin-top:3px}
+ time{margin-top:6px;font-size:26px}
+ article{height:clamp(160px,calc(100svh - 458px),52svh)}
+ .coach{padding-top:10px}
+ nav{gap:0}nav button{font-size:clamp(10px,3vw,15px)}
+}
+@media(orientation:landscape) and (max-height:540px){
+ article{height:calc(100svh - 105px)}
+ output{font-size:44px;margin-top:2px}
+ time{font-size:22px}
+ .goalRow,#goal{min-height:36px;font-size:13px}
+ .coach{padding-top:6px}
+}
 </style>
 <main><header><strong><svg xmlns="http://www.w3.org/2000/svg" width="35" height="28" viewBox="-7 -5 54 64" fill="none" stroke="#ffcf68" stroke-width="4.667" stroke-linecap="round" stroke-linejoin="round"><path d="M2 50V3h36v47M8 3l2 11 6 7h8l6-7 2-11M20 21v12m0 0-7 12m7-12 7 12M20 16.5v4.5"/><circle cx="20" cy="12" r="4.5" fill="#ffcf68" stroke="none"/></svg>More Reps</strong><div class="row"><button id="help">Техника <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="9"/><path d="M10 9v6m0-10v2"/></svg></button><button id="sound" aria-label="Голос тренера" aria-pressed="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button></div></header>
 <nav><button class="on">Приседания</button><button>Отжимания</button><button>Подтягивания</button></nav>
 <section><article><div id="stage">Подготовка камеры…</div><video playsinline muted hidden></video><canvas></canvas><span id="badge">Камера выключена</span><span id="metric"></span></article>
 <aside><div class="nums"><div><small>Повторения</small><output>0</output></div><div><small>Время</small><time>00:00</time></div></div>
+<div class="goalRow"><button id="goal" aria-haspopup="dialog">Задать цель</button><progress hidden id="progress" aria-label="Прогресс подхода" value="0" max="1"></progress></div>
 <div class="row coach"><svg width="23" height="24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg>Тренер</div><p id="tip" aria-live="polite"></p>
 <button id="go">Загрузка…</button></aside></section><footer>Видео обрабатывается на устройстве и не сохраняется</footer></main>
 <dialog><div class="row"><strong id="name"></strong><button id="close" aria-label="Закрыть">✕</button></div><p id="details"></p><p class="muted">Оценка по одной камере приблизительна. Двигайся в комфортной амплитуде. При боли остановись.</p><a id="source" target="_blank" rel="noopener">Источник</a></dialog>
-<script type="module" src="app.js?v=9"></script></html>
+<dialog id="goalDialog" aria-labelledby="goalTitle"><form id="goalForm">
+<div class="row"><strong id="goalTitle">Цель подхода</strong><button type="button" id="dismissGoal" aria-label="Закрыть">✕</button></div>
+<label for="target">Количество повторений</label><input id="target" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="20">
+<div class="row"><button id="noGoal" type="button">Без цели</button><button type="submit">Сохранить</button></div>
+</form></dialog>
+<script type="module" src="app.js?v=10"></script></html>
