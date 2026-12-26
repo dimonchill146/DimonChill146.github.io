@@ -99,8 +99,31 @@ progress::-moz-progress-bar{background:#ffcf68}
  nav button{flex:1 0 auto;padding-inline:5px}
 }
 @media(orientation:portrait) and (max-height:680px){aside .coach{display:none}aside .row button{font-size:13px;padding:8px}aside p{margin:6px 0}}
+#ranking{color:#ffcf68;font-weight:600}
+@media(max-width:540px){#help{font-size:0;gap:0}header button{padding:9px;min-height:44px}#ranking{font-size:14px}header strong{gap:4px;font-size:19px}}
+#friends{width:430px;max-width:95vw;max-height:91dvh;background:#191a1d;padding:18px;overflow:auto;overscroll-behavior:contain}
+#friends [hidden]{display:none}
+#friends p,#frMsg{font-size:14px;color:#c4c6ca;line-height:1.45;margin:12px 0;min-height:0}
+#frMsg:empty{display:none}
+#frMsg,#friends code,#friends .mine,#friends #refresh,#copyInvite{color:#ffcf68}
+#friends strong{font-size:23px}
+#friends code{font-size:16px}
+#friends input{width:100%;min-width:0;background:#101112;border:1px solid #494a4d;border-radius:10px;padding:12px;color:white;font:16px Arial;margin:7px 0}
+#friends button{font-size:14px;min-height:42px;padding:8px;flex-shrink:0}
+#friends .gold{color:#121313;background:#ffcf68;font-weight:bold;padding:10px 14px}
+#signup .gold{width:100%}
+#friends summary{cursor:pointer;padding:15px 0;font-weight:600}
+#friends .row{gap:6px;flex-wrap:wrap}
+#friends #addFriend{flex-wrap:nowrap}
+#friends .frSection,#friends details{border-top:1px solid #393a3d;margin-top:16px}
+#friends .frSection{padding-top:16px;font-weight:bold}
+#friends .entry{display:flex;align-items:center;gap:9px;padding:12px 3px;border-bottom:1px solid #323337;font-variant-numeric:tabular-nums}
+#friends .entry span{flex:1;overflow-wrap:anywhere}
+#friends .entry b{font-size:22px}
+#friends #erase{color:#ffaaa2}
+#friends[inert]{opacity:.85}
 </style>
-<main><header><strong><svg xmlns="http://www.w3.org/2000/svg" width="35" height="28" viewBox="-7 -5 54 64" fill="none" stroke="#ffcf68" stroke-width="4.667" stroke-linecap="round" stroke-linejoin="round"><path d="M2 50V3h36v47"/><path stroke-width="3.111" d="M8 3l2 11 6 7h8l6-7 2-11M20 21v12m0 0-7 12m7-12 7 12M20 16.5v4.5"/><circle cx="20" cy="12" r="4.5" fill="#ffcf68" stroke="none"/></svg>Reps More</strong><div class="row"><button id="help">Техника <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="9"/><path d="M10 9v6m0-10v2"/></svg></button><button id="sound" aria-label="Голос тренера" aria-pressed="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button></div></header>
+<main><header><strong><svg xmlns="http://www.w3.org/2000/svg" width="35" height="28" viewBox="-7 -5 54 64" fill="none" stroke="#ffcf68" stroke-width="4.667" stroke-linecap="round" stroke-linejoin="round"><path d="M2 50V3h36v47"/><path stroke-width="3.111" d="M8 3l2 11 6 7h8l6-7 2-11M20 21v12m0 0-7 12m7-12 7 12M20 16.5v4.5"/><circle cx="20" cy="12" r="4.5" fill="#ffcf68" stroke="none"/></svg>Reps More</strong><div class="row"><button id="ranking" aria-haspopup="dialog">Друзья</button><button id="help" aria-label="Техника">Техника <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="9"/><path d="M10 9v6m0-10v2"/></svg></button><button id="sound" aria-label="Голос тренера" aria-pressed="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button></div></header>
 <nav><button class="on">Приседания</button><button>Отжимания</button><button>Подтягивания</button></nav>
 <section><article><div id="stage">Подготовка камеры…</div><video playsinline muted hidden></video><canvas></canvas><span id="badge">Камера выключена</span><span id="metric"></span></article>
 <aside><div class="nums"><div><small>Повторения</small><output>0</output></div><div><small>Время</small><time>00:00</time></div></div>
@@ -113,4 +136,32 @@ progress::-moz-progress-bar{background:#ffcf68}
 <label for="target">Количество повторений</label><input id="target" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="20">
 <div class="row"><button id="noGoal" type="button">Без цели</button><button type="submit">Сохранить</button></div>
 </form></dialog>
-<script type="module" src="app.js?v=12"></script></html>
+<dialog id="friends" aria-labelledby="frTitle">
+<div class="row"><strong id="frTitle">Друзья</strong><button id="frClose" aria-label="Закрыть рейтинг">✕</button></div>
+<div id="frMsg" role="status"></div>
+<div id="frGuest">
+<p>Сравнивайте полные отжимания за всё время. Только подтверждённые друзья увидят твой результат.</p>
+<form id="signup">
+<label for="nick">Ник</label><input id="nick" autocomplete="nickname" minlength="2" maxlength="20" required placeholder="Придумай ник">
+<p>Сохраняем ник и число отжиманий. Видео остаётся на устройстве.</p>
+<button class="gold">Создать профиль</button></form>
+<details><summary>Войти по личному ключу</summary>
+<form id="signin"><input type="password" aria-label="Личный ключ" id="loginKey" autocomplete="off" placeholder="Вставь личный ключ" required><button>Войти</button></form></details>
+</div>
+<div id="frMember" hidden>
+<div class="row"><b>Отжимания за всё время</b><button id="refresh" aria-label="Обновить рейтинг">Обновить</button></div>
+<div id="board"></div>
+<p>В зачёт идут полные отжимания после нажатия «Завершить подход».</p>
+<div id="pending"></div>
+<div class="frSection">Мой код друга</div>
+<div class="row"><code id="mycode"></code><button id="copyInvite">Копировать ссылку</button></div>
+<form id="addFriend" class="row"><input aria-label="Код друга" id="friendCode" placeholder="Код друга" maxlength="100" required autocomplete="off"><button class="gold">Добавить</button></form>
+<p>После подтверждения вы увидите результаты друг друга.</p>
+<details id="profileOpts"><summary>Профиль и вход</summary>
+<p>Сохрани личный ключ для входа на другом устройстве. Кто знает ключ, может войти в профиль. Не отправляй его друзьям.</p>
+<button id="copyKey">Скопировать личный ключ</button>
+<div id="manage"></div>
+<div class="row"><button id="signout">Выйти</button><button id="erase">Удалить профиль</button></div></details>
+</div>
+</dialog>
+<script type="module" src="app.js?v=13"></script></html>
