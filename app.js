@@ -1,44 +1,59 @@
 import {Coach as OriginalCoach} from './coach.mjs?v=11'
 let absType=0
 class AbsCoach {
- constructor(){this.phase=0;this.last=null;this.side=null;this.lost=null;this.base=null;this.direction=null}
+ constructor(){this.side=null;this.base=null;this.lastSeen=null;this.clearLift()}
+ clearLift(){this.peak=0;this.frames=0;this.reached=false}
  assess(p,t){
-  const score=i=>Math.min(...[11,23,25].map(j=>p?.[j+i]?.visibility||0))
-  const fail=()=>{
-   if(this.lost===null)this.lost=t
-   if(t-this.lost>600){this.phase=0;this.last=null;this.side=null;this.base=null;this.direction=null}
-   return {issue:'Ляг на спину боком к камере, согни колени.'}
+  if(this.lastSeen!==null&&t-this.lastSeen>600){
+   this.base=null;this.side=null;this.clearLift()
   }
-  if(!p)return fail()
-  if(this.side===null||score(this.side)<.45)this.side=score(0)>=score(1)?0:1
-  const i=this.side
+  const fail=()=>({issue:'Ляг боком к камере. Покажи плечо, таз и колено.'})
+  const score=i=>Math.min(...[11,23,25].map(j=>p?.[j+i]?.visibility||0))
+  const i=this.side!==null&&score(this.side)>=.45?this.side:score(0)>=score(1)?0:1
   if(score(i)<.45)return fail()
   const [s,h,k]=[11,23,25].map(j=>p[j+i])
-  const size=Math.hypot(s.x-h.x,s.y-h.y)
-  const leg=Math.hypot(k.x-h.x,k.y-h.y)
-  if(size<12||leg<12)return fail()
+  const ux=s.x-h.x,uy=s.y-h.y,vx=k.x-h.x,vy=k.y-h.y
+  const size=Math.hypot(ux,uy)
+  if(size<12||Math.hypot(vx,vy)<12)return fail()
   const other=p[12-i]
   if(other?.visibility>.65&&Math.hypot(s.x-other.x,s.y-other.y)>size*.8)return fail()
-  if(this.direction===null){
-   if(Math.abs(h.x-s.x)<size*.65||Math.abs(h.y-s.y)>size*.65)return fail()
-   this.direction=Math.sign(h.x-s.x)
+  const deg=180/Math.PI
+  const flex=180-Math.atan2(Math.abs(ux*vy-uy*vx),ux*vx+uy*vy)*deg
+  if(this.base===null){
+   if(Math.abs(uy)>size*.65||ux*vx>=0)return fail()
+   this.direction=Math.sign(ux)
+   this.base=flex
+   this.rest=Math.atan2(-uy,Math.abs(ux))*deg
   }
-  const ux=s.x-h.x,uy=s.y-h.y,vx=k.x-h.x,vy=k.y-h.y
-  const hipAngle=Math.atan2(Math.abs(ux*vy-uy*vx),ux*vx+uy*vy)*180/Math.PI
-  const raw=180-hipAngle
-  this.lost=null
-  const lift=this.last=this.last===null?raw:raw*.95+this.last*.05
-  if(this.base===null)this.base=lift
-  const delta=lift-this.base
-  const result={issue:'',metric:'Сгиб корпуса '+Math.round(delta)+'°'}
-  const target=absType===0?15:35
-  if(this.phase===0){
-   if(delta<=8){this.base=Math.min(this.base,lift);this.phase=1}
-   return result
+  this.lastSeen=t
+  this.side=i
+  // Hip flexion drives the count. Shoulder lift rules out knee-only motion.
+  const rise=Math.atan2(-uy,ux*this.direction)*deg-this.rest
+  const delta=flex-this.base
+  const result={issue:'',metric:'Сгиб корпуса '+Math.max(0,Math.round(delta))+'°'}
+  const full=absType===1
+  const elbow=p[13+i]
+  const near=elbow?.visibility>=.5&&Math.hypot(elbow.x-k.x,elbow.y-k.y)<size*.23
+  const target=full?(near?24:32):12
+  const floor=full?14:8
+  if(delta>=floor&&rise>=(full?10:4)){
+   if(!this.frames)this.start=t
+   this.frames++
+   this.peak=Math.max(this.peak,delta)
+   if(delta>=target&&rise>=(full?16:7))this.reached=true
   }
-  if(this.phase===1&&delta<0)this.base=Math.max(this.base-2,lift)
-  if(this.phase===1&&delta>=target){this.phase=2;this.start=t}
-  if(this.phase===2&&delta<=5){this.phase=1;result.rep=true;result.cue='Повторение засчитано.'}
+  const bottom=Math.min(full?16:10,Math.max(full?11:7,this.peak*.38))
+  if(this.frames&&delta<=bottom&&rise<=(full?17:10)){
+   if(this.reached&&this.frames>=2&&t-this.start>=140){
+    result.rep=true
+    result.cue='Повторение засчитано.'
+   }
+   this.clearLift()
+  }
+  if(!this.frames&&rise<5&&delta<0){
+   this.base+=Math.max(-3,delta*.45)
+   this.rest+=Math.max(-3,Math.min(0,rise*.45))
+  }
   return result
  }
 }
@@ -53,7 +68,7 @@ let mode=0,coach,stream,model,sound=true,active=false,total=0,start,lastTime=-1,
 const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. В кадре должны быть плечо, локоть, кисть и таз.','Поставь камеру немного сбоку. В кадре должны быть видны лицо, кисти и таз.']
 const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Если видны лодыжки, тренер также проверяет положение таза.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
 const sources=['https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/','https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/','https://www.marines.mil/Portals/1/Publications/FM%2021-20%20W%20CH%201.pdf#page=116']
-setup.push('Ляг на спину боком к камере, согни колени. В кадре должны быть плечи, таз и ноги.')
+setup.push('Ляг на спину боком к камере, согни колени. Покажи плечо, таз и колено.')
 guide.push('Выбери скручивания или подъём до коленей. Поднимай корпус плавно и возвращайся в исходное положение.')
 sources.push('https://www.acefitness.org/resources/everyone/exercise-library/')
 const absSwitch=document.createElement('div')
@@ -360,7 +375,7 @@ function loop(t){
  if(p){
  ctx.strokeStyle=ctx.fillStyle=poseColor(r,t);ctx.lineWidth=Math.max(canvas.width,canvas.height)/370
  for(const [a,b] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28]]){
- if(Math.min(p[a].visibility,p[b].visibility)<(mode===1 ? .42 : .58))continue
+ if(Math.min(p[a].visibility,p[b].visibility)<(mode===1 ? .42 : mode===3 ? .45 : .58))continue
  ctx.beginPath();ctx.moveTo(p[a].x,p[a].y);ctx.lineTo(p[b].x,p[b].y);ctx.stroke()
  for(let j of [a,b]){ctx.beginPath();ctx.arc(p[j].x,p[j].y,ctx.lineWidth*1.9,0,7);ctx.fill()}
  }}
