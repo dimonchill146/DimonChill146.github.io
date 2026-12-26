@@ -72,6 +72,32 @@ progress::-moz-progress-bar{background:#ffcf68}
  .goalRow,#goal{min-height:36px;font-size:13px}
  .coach{padding-top:6px}
 }
+
+@media(orientation:landscape) and (max-height:540px){
+ main{padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));grid-template-columns:minmax(0,1fr) clamp(204px,32vw,320px);gap:4px 8px;grid-template-rows:44px minmax(0,1fr)}
+ header{height:44px}
+ article{height:calc(100dvh - 94px);min-height:130px;margin-top:42px}
+ aside{height:calc(100dvh - 52px);min-height:172px;padding:8px 12px}
+ aside p{min-height:22px;overflow:auto;flex:1}
+ aside .row button{font-size:12px;padding:7px 3px}
+ #go{flex-shrink:0}
+ nav button{font-size:clamp(10px,1.65vw,14px)}
+ nav{gap:0}
+}
+@media(orientation:landscape) and (max-height:350px){
+ aside{padding:6px 10px}
+ .nums div{display:flex;flex-direction:column;align-items:flex-start}
+ .nums div:last-child{align-items:flex-end}
+ .nums output{font-size:36px}
+ .goalRow,#goal{min-height:30px}
+ .coach{display:none}
+ aside p{font-size:13px;margin:4px 0}
+ #go{padding:10px}
+}
+@media(orientation:landscape) and (max-width:620px){
+ nav{overflow-x:auto}
+ nav button{flex:1 0 auto;padding-inline:5px}
+}
 </style>
 <main><header><strong><svg xmlns="http://www.w3.org/2000/svg" width="35" height="28" viewBox="-7 -5 54 64" fill="none" stroke="#ffcf68" stroke-width="4.667" stroke-linecap="round" stroke-linejoin="round"><path d="M2 50V3h36v47M8 3l2 11 6 7h8l6-7 2-11M20 21v12m0 0-7 12m7-12 7 12M20 16.5v4.5"/><circle cx="20" cy="12" r="4.5" fill="#ffcf68" stroke="none"/></svg>More Reps</strong><div class="row"><button id="help">Техника <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="9"/><path d="M10 9v6m0-10v2"/></svg></button><button id="sound" aria-label="Голос тренера" aria-pressed="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button></div></header>
 <nav><button class="on">Приседания</button><button>Отжимания</button><button>Подтягивания</button></nav>
@@ -86,4 +112,4 @@ progress::-moz-progress-bar{background:#ffcf68}
 <label for="target">Количество повторений</label><input id="target" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="20">
 <div class="row"><button id="noGoal" type="button">Без цели</button><button type="submit">Сохранить</button></div>
 </form></dialog>
-<script type="module" src="app.js?v=10"></script></html>
+<script type="module" src="app.js?v=11"></script></html>
