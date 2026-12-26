@@ -98,6 +98,7 @@ progress::-moz-progress-bar{background:#ffcf68}
  nav{overflow-x:auto}
  nav button{flex:1 0 auto;padding-inline:5px}
 }
+@media(orientation:portrait) and (max-height:680px){aside .coach{display:none}aside .row button{font-size:13px;padding:8px}aside p{margin:6px 0}}
 </style>
 <main><header><strong><svg xmlns="http://www.w3.org/2000/svg" width="35" height="28" viewBox="-7 -5 54 64" fill="none" stroke="#ffcf68" stroke-width="4.667" stroke-linecap="round" stroke-linejoin="round"><path d="M2 50V3h36v47M8 3l2 11 6 7h8l6-7 2-11M20 21v12m0 0-7 12m7-12 7 12M20 16.5v4.5"/><circle cx="20" cy="12" r="4.5" fill="#ffcf68" stroke="none"/></svg>More Reps</strong><div class="row"><button id="help">Техника <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="9"/><path d="M10 9v6m0-10v2"/></svg></button><button id="sound" aria-label="Голос тренера" aria-pressed="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button></div></header>
 <nav><button class="on">Приседания</button><button>Отжимания</button><button>Подтягивания</button></nav>
@@ -112,4 +113,4 @@ progress::-moz-progress-bar{background:#ffcf68}
 <label for="target">Количество повторений</label><input id="target" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="20">
 <div class="row"><button id="noGoal" type="button">Без цели</button><button type="submit">Сохранить</button></div>
 </form></dialog>
-<script type="module" src="app.js?v=11"></script></html>
+<script type="module" src="app.js?v=12"></script></html>
