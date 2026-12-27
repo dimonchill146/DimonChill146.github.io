@@ -65,10 +65,11 @@ absTab.textContent='Пресс'
 document.querySelector('nav').append(absTab)
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')],video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d'),tip=$('#tip'),go=$('#go')
 let mode=0,coach,stream,model,sound=true,active=false,total=0,start,lastTime=-1,frame,clock,spoken=0,issue='',since=0,hold=0
-const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. В кадре должны быть плечо, локоть, кисть и таз.','Поставь камеру немного сбоку. В кадре должны быть видны лицо, кисти и таз.']
+const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. В кадре должны быть плечо, локоть, кисть и таз.','Сначала постой на полу с опущенными руками. В кадре должны быть видны кисти, лицо, таз и стопы.']
 const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Если видны лодыжки, тренер также проверяет положение таза.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
 const sources=['https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/','https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/','https://www.marines.mil/Portals/1/Publications/FM%2021-20%20W%20CH%201.pdf#page=116']
 setup.push('Ляг на спину боком к камере, согни колени. Покажи плечо, таз и колено.')
+guide[2]+=' Перед висом постой на полу с опущенными руками. Держи стопы в кадре до приземления.'
 guide.push('Выбери скручивания или подъём до коленей. Поднимай корпус плавно и возвращайся в исходное положение.')
 sources.push('https://www.acefitness.org/resources/everyone/exercise-library/')
 const absSwitch=document.createElement('div')
@@ -82,6 +83,7 @@ const absButtons=['Скручивания','До коленей'].map((name,i)=>
  b.style.background=i===0?'#37383b':''
  b.onclick=()=>{
   if(mode!==3||waiting||absType===i)return
+  if(active&&total)finishSet()
   absType=i
   absButtons.forEach((x,j)=>{x.setAttribute('aria-pressed',String(i===j));x.style.background=i===j?'#37383b':''})
   suspended=null
@@ -93,7 +95,7 @@ const absButtons=['Скручивания','До коленей'].map((name,i)=>
 $('#tip').before(absSwitch)
 absTab.addEventListener('click',()=>{if(!waiting){absSwitch.hidden=false;absSwitch.style.display='flex'}})
 tabs.slice(0,3).forEach(b=>b.addEventListener('click',()=>{if(!waiting){absSwitch.hidden=true;absSwitch.style.display='none'}}))
-$('#help').onclick=()=>{$('#name').textContent=tabs[mode].textContent;$('#details').textContent=guide[mode]+' Счётчик учитывает и неполные движения с возвратом в исходную позицию.';$('#source').href=sources[mode];$('dialog').showModal()}
+$('#help').onclick=()=>{$('#name').textContent=tabs[mode].textContent;$('#details').textContent=guide[mode]+[' Отдых дольше 15 секунд завершает подход.',' При вставании или касании грудью пола подход завершается. В рейтинг идут полные отжимания.',' При касании пола стопами подход завершается.',' Отдых дольше 15 секунд завершает подход.'][mode]+' Счётчик учитывает и неполные движения с возвратом в исходную позицию.';$('#source').href=sources[mode];$('dialog').showModal()}
 $('#close').onclick=()=>$('dialog').close()
 function say(msg,force=false){
  tip.textContent=msg
@@ -167,13 +169,50 @@ function poseColor(r,t){
  return t<flashUntil?flashColor:white
 }
 
+const discipline=()=>mode===3?3+absType:mode
+let floorY=null,hangY=null,landingAt=null,groundAt=null
+function landed(p,t,r){
+ // Estimate the floor from standing before the hang, using the lowest visible foot.
+ const sides=[0,1].filter(i=>p?.[11+i]?.visibility>.48&&p[23+i]?.visibility>.48)
+ const visible=ids=>ids.map(j=>p?.[j]).filter(q=>q?.visibility>.45&&q.y<=canvas.height&&q.y>0)
+ const feet=visible([31,32,29,30])
+ const ankles=visible([27,28])
+ if(!sides.length||(!feet.length&&!ankles.length)){
+  landingAt=groundAt=null
+  return false
+ }
+ const i=sides[0],s=p[11+i],h=p[23+i]
+ const size=Math.hypot(s.x-h.x,s.y-h.y)
+ if(size<15||h.y-s.y<size*.55){landingAt=groundAt=null;return false}
+ const foot=Math.max(...feet.map(q=>q.y),...ankles.map(q=>q.y+.12*size))
+ const hands=sides.filter(j=>p[15+j]?.visibility>.5)
+ const raised=hands.some(j=>p[15+j].y<p[11+j].y-.5*size)
+ const released=hands.length&&hands.every(j=>p[15+j].y>p[11+j].y-.08*size)
+ if(!hanging){
+  if(!raised&&released&&foot-h.y>1.05*size){
+   groundAt??=t
+   if(t-groundAt>=160)floorY=floorY==null?foot:.8*floorY+.2*foot
+  }else groundAt=null
+  if(raised&&r.metric&&coach.phase&& (floorY==null||foot<floorY-.09*size)){
+   hanging=true;hangY=foot
+  }
+  return false
+ }
+ if(raised&&coach.last>=155&&floorY==null)hangY=Math.max(hangY,foot)
+ const contact=floorY!=null?foot>=floorY-.055*size:
+  released&&foot-h.y>1.05*size&&foot>=hangY-.06*size
+ if(!contact){landingAt=null;return false}
+ landingAt??=t
+ return t-landingAt>=180
+}
+let standingAt=null,startedPush=false
 let restAt=0,anchor=null,hanging=false,sinceEnd=null,lastPose=0
 function restartRules(){
- restAt=anchor=sinceEnd=null;hanging=false;lastPose=0
+ standingAt=anchor=sinceEnd=null;hanging=false;lastPose=0;floorY=hangY=landingAt=groundAt=null
 }
 function timedOut(t){
  if(active&&restAt!=null&&t-restAt>15000&&(mode===0||mode===3)){
-  stop();say('Отдых больше 15 секунд. Подход завершён. Повторений: '+total,true)
+  finishSet('Отдых больше 15 секунд. ')
   return true
  }
  return false
@@ -189,7 +228,23 @@ function endRule(p,t,r){
   }
   return false
  }
- if(t-lastPose>300)sinceEnd=null
+ if(t-lastPose>300)landingAt=groundAt=standingAt=sinceEnd=null
+ if(mode===1){
+  if(coach.phase&&r.metric)startedPush=true
+  // A wrist can leave the frame when the athlete stands up.
+  const upright=startedPush&&p&&[0,1].some(i=>{
+   const s=p[11+i],h=p[23+i]
+   if(!s||!h||Math.min(s.visibility,h.visibility)<.6)return false
+   const dy=h.y-s.y
+   return dy>18&&Math.abs(h.x-s.x)<.58*dy
+  })
+  if(upright){
+   standingAt??=t
+   sinceEnd=null
+   lastPose=t
+   if(t-standingAt>=250){finishSet('Ты встал. ');return true}
+  }else standingAt=null
+ }
  lastPose=t
  let hit=false
  if(mode===1&&p&&coach.side!=null&&coach.phase&&r.metric){
@@ -197,29 +252,24 @@ function endRule(p,t,r){
   const size=Math.hypot(s.x-h.x,s.y-h.y)
   hit=h.visibility>.42&&coach.last<100&&Math.abs(w.y-s.y)<.19*size&&Math.abs(s.y-h.y)<.36*size
  }
- if(mode===2&&p){
-  const hands=[0,1].filter(i=>p[11+i]?.visibility>.55&&p[15+i]?.visibility>.55&&p[23+i]?.visibility>.5)
-  const height=i=>(p[15+i].y-p[11+i].y)/Math.max(12,p[23+i].y-p[11+i].y)
-  if(hands.some(i=>height(i)<-.55)&&r.metric)hanging=true
-  hit=(hanging||total>0)&&hands.length>0&&hands.every(i=>height(i)>.08)
+ if(mode===2){
+  if(!landed(p,t,r))return false
+  finishSet('Стопы на полу. ')
+  return true
  }
  if(!hit){sinceEnd=null;return false}
  sinceEnd??=t
- if(t-sinceEnd<(mode===1?150:250))return false
- stop()
- if(mode===1){
-  ranked=total=0;counter.textContent=0;renderProgress()
-  say('Похоже, грудь коснулась пола. Подход обнулён.',true)
- }else say('Ты отпустил турник. Подход завершён. Повторений: '+total,true)
+ if(t-sinceEnd<150)return false
+ finishSet('Похоже, грудь коснулась пола. ')
  return true
 }
 let ranked=0,rankOwner=null
 function reset(){
- ranked=0;rankOwner=active&&mode===1?friends.owner():null
+ restAt=null;startedPush=false;ranked=0;rankOwner=active?friends.owner():null
  flashUntil=0; pulse?.cancel()
  total=0;restoreTarget();restartRules();coach=new Coach(mode);counter.textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
 }
-tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active&&!stream)idle();if(active)say(setup[mode],true)})
+tabs.forEach((b,i)=>b.onclick=()=>{if(mode===i||waiting)return;if(active&&total)finishSet();suspended=null;mode=i;tabs.forEach(x=>x.classList.toggle('on',x===b));reset();if(!active&&!stream)idle();if(active)say(setup[mode],true)})
 let suspended=null,lock=null,loading=null,lastFrame=-Infinity
 async function keepAwake(id){
  if(!navigator.wakeLock||document.hidden)return
@@ -289,18 +339,19 @@ go.onclick=()=>{
  if(!active&&!waiting&&stream){begin(generation);return}
  openCamera(false)
 }
+function finishSet(reason=''){
+ if(!active)return
+ const submit=rankOwner&&rankOwner===friends.owner()
+ stop()
+ const report=reason+'Подход завершён. Повторений: '+total+'.'+(submit?' Для рейтинга: '+ranked+'.':'')
+ if(reason)say(report,true)
+ else tip.textContent=report
+ if(submit&&ranked)friends.finish(rankOwner,ranked,discipline())
+}
 async function openCamera(automatic){
  if(needsTLS){location.assign(location.href.replace(/^http:/,'https:'));return}
- if(active||waiting){
-  const done=active
-  stop()
-  tip.textContent=done?'Подход завершён. Повторений — '+total+'.':setup[mode]
-  if(done&&mode===1&&rankOwner&&rankOwner===friends.owner()){
-   tip.textContent+=' Для рейтинга: '+ranked+'.'
-   if(ranked)friends.finish(rankOwner,ranked)
-  }
-  return
- }
+ if(active){finishSet();return}
+ if(waiting){stop();tip.textContent=setup[mode];return}
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||document.featurePolicy?.allowsFeature('camera')===false){
   fail('Открой сайт отдельной вкладкой в Chrome или Safari. В этом окне запрос камеры недоступен.')
   return
@@ -433,7 +484,7 @@ function loop(t){
  for(let j of [a,b]){ctx.beginPath();ctx.arc(p[j].x,p[j].y,ctx.lineWidth*1.9,0,7);ctx.fill()}
  }}
  if(issue!==r.issue){issue=r.issue;since=t}
- if(r.rep){if(mode===1&&coach.min<=108)ranked++;showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
+ if(r.rep){if(mode!==1||coach.min<=108)ranked++;showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
  else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.','Поднимай корпус плавно.'][mode]
  }}
@@ -495,8 +546,11 @@ function initFriends(){
   if(!data.me.ready)$('#oldNick').value=data.me.nick
   $('#signout').disabled=!data.me.ready
   let rank=0,prev=-1,index=0
-  for(const person of data.people){
-   const {id,nick,kind,total}=person
+  const selected=Number($('#exerciseRank')?.value??1)
+  const score=p=>p.records?.[selected]??(selected===1?p.total:0)??0
+  for(const person of [...data.people].sort((a,b)=>score(b)-score(a))){
+   const {id,nick,kind}=person
+   const total=score(person)
    if(kind==='me'||kind==='friend'){
     index++;if(prev!==total)rank=index
     prev=total
@@ -569,16 +623,21 @@ function initFriends(){
    clearTimeout(timer);timer=setTimeout(flush,45000)
   }finally{sending=false}
  }
- function finish(id,reps){
+ function finish(id,reps,exercise){
   try{
    const state=read()
    if(state.owner?.id!==id)return
-   while(reps>0){state.queue.push({batch:crypto.randomUUID(),reps:Math.min(reps,1000)});reps-=1000}
+   state.queue.push({batch:crypto.randomUUID(),reps,exercise})
    write(state);flush()
   }catch{tip.textContent+=' Не удалось сохранить результат в рейтинге.'}
  }
+ const picker=$('#exerciseRank')
+ if(picker)picker.onchange=()=>draw(display)
  function open(){
-  if(!dialog.open)dialog.showModal()
+  if(!dialog.open){
+   if(picker)picker.value=String(discipline())
+   dialog.showModal()
+  }
   draw(display);notify('')
   fillInvite()
   if(read().owner){if(read().queue.length)flush();else run('state')}
