@@ -130,12 +130,30 @@ progress::-moz-progress-bar{background:#ffcf68}
 #friends #mycode{overflow-wrap:anywhere;max-width:100%}
 #friends #upgrade{padding:10px 0 16px;border-bottom:1px solid #444}
 #friends button:disabled{opacity:.55}
-#exerciseRank{width:100%;padding:11px 12px;border:1px solid #494a4d;border-radius:10px;font:16px Arial;color:#ffcf68;background:#101112;margin:6px 0 10px}</style>
+#exerciseRank{width:100%;padding:11px 12px;border:1px solid #494a4d;border-radius:10px;font:16px Arial;color:#ffcf68;background:#101112;margin:6px 0 10px}
+#gto{margin-left:auto;color:#ffcf68;padding:8px 0 8px 4px;font-size:14px;white-space:nowrap}
+@media(max-width:370px),(orientation:landscape) and (max-width:900px){#goal{white-space:normal}#gto{font-size:12px}}
+#gtoDialog{width:410px;max-height:90dvh;padding:20px}
+#gtoDialog form{margin:0}
+#gtoDialog .filters{display:flex;gap:12px;margin:12px 0 20px}
+#gtoDialog label{flex:1;font-size:14px;color:#c2c3c6}
+#gtoDialog select{width:100%;margin-top:7px;padding:10px;border:1px solid #494a4d;background:#131416;color:white;font:16px Arial;border-radius:10px}
+#gtoDialog p,#gtoDialog a{font-size:14px;line-height:1.45;color:#c2c3c6}
+#gtoDialog a{color:#ffcf68}
+#gtoDialog table{width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#gtoDialog th,#gtoDialog td{text-align:center;padding:11px 1px;border-bottom:1px solid #414348}
+#gtoDialog th:first-child{text-align:left;font-weight:400}
+#gtoDialog thead{font-size:12px;color:#d4d7dc}
+#gtoDialog th:nth-child(2){color:#e4ac87}
+#gtoDialog th:nth-child(4),#gtoDialog .current{color:#ffcf68}
+#gtoDialog td span{display:block;color:#a6d9ba;font-size:12px;margin-top:5px}
+@media(max-width:390px){#gtoDialog{padding:13px}#gtoDialog table{font-size:12px}#gtoDialog thead{font-size:11px}}
+</style>
 <main><header><strong><svg xmlns="http://www.w3.org/2000/svg" width="35" height="28" viewBox="-7 -5 54 64" fill="none" stroke="#ffcf68" stroke-width="4.667" stroke-linecap="round" stroke-linejoin="round"><path d="M2 50V3h36v47"/><path stroke-width="3.111" d="M8 3l2 11 6 7h8l6-7 2-11M20 21v12m0 0-7 12m7-12 7 12M20 16.5v4.5"/><circle cx="20" cy="12" r="4.5" fill="#ffcf68" stroke="none"/></svg>Reps More</strong><div class="row"><button id="ranking" aria-haspopup="dialog">Друзья</button><button id="help" aria-label="Техника">Техника <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="9"/><path d="M10 9v6m0-10v2"/></svg></button><button id="sound" aria-label="Голос тренера" aria-pressed="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button></div></header>
 <nav><button class="on">Приседания</button><button>Отжимания</button><button>Подтягивания</button></nav>
 <section><article><div id="stage">Подготовка камеры…</div><video playsinline muted hidden></video><canvas></canvas><span id="badge">Камера выключена</span><span id="metric"></span></article>
 <aside><div class="nums"><div><small>Повторения</small><output>0</output></div><div><small>Время</small><time>00:00</time></div></div>
-<div class="goalRow"><button id="goal" aria-haspopup="dialog">Задать цель</button><progress hidden id="progress" aria-label="Прогресс подхода" value="0" max="1"></progress></div>
+<div class="goalRow"><button id="goal" aria-haspopup="dialog">Задать цель</button><progress hidden id="progress" aria-label="Прогресс подхода" value="0" max="1"></progress><button id="gto" aria-haspopup="dialog">ГТО</button></div>
 <div class="row coach"><svg width="23" height="24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg>Тренер</div><p id="tip" aria-live="polite"></p>
 <button id="go">Загрузка…</button></aside></section><footer>Видео обрабатывается на устройстве и не сохраняется</footer></main>
 <dialog><div class="row"><strong id="name"></strong><button id="close" aria-label="Закрыть">✕</button></div><p id="details"></p><p class="muted">Оценка по одной камере приблизительна. Двигайся в комфортной амплитуде. При боли остановись.</p><a id="source" target="_blank" rel="noopener">Источник</a></dialog>
@@ -144,6 +162,18 @@ progress::-moz-progress-bar{background:#ffcf68}
 <label for="target">Количество повторений</label><input id="target" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="20">
 <div class="row"><button id="noGoal" type="button">Без цели</button><button type="submit">Сохранить</button></div>
 </form></dialog>
+<dialog id="gtoDialog" aria-labelledby="gtoTitle">
+<form method="dialog" class="row"><strong id="gtoTitle">Нормативы ГТО</strong><button aria-label="Закрыть нормативы">✕</button></form>
+<div class="filters">
+<label>Возраст<select id="gtoAge"><option value="">Выбери</option></select></label>
+<label>Пол<select id="gtoSex"><option value="">Выбери</option><option value="0">Мужской</option><option value="1">Женский</option></select></label>
+</div>
+<p id="gtoInfo"></p>
+<table id="gtoTable" hidden><thead><tr><th>Упражнение</th><th>Бронза</th><th>Серебро</th><th>Золото</th></tr></thead><tbody></tbody></table>
+<p id="gtoNote"></p>
+<p>Оценка по камере приблизительная. Для знака ГТО нужно пройти несколько испытаний в центре тестирования.</p>
+<a href="https://www.consultant.ru/document/cons_doc_LAW_443204/" target="_blank" rel="noopener">Приказ Минспорта № 117</a>
+</dialog>
 <dialog id="friends" aria-labelledby="frTitle">
 <div class="row"><strong id="frTitle">Друзья</strong><button id="frClose" aria-label="Закрыть рейтинг">✕</button></div>
 <div id="frMsg" role="status"></div>
@@ -181,4 +211,4 @@ progress::-moz-progress-bar{background:#ffcf68}
 <div class="row"><button id="signout">Выйти</button><button id="erase">Удалить профиль</button></div></details>
 </div>
 </dialog>
-<script type="module" src="app.js?v=18"></script></html>
+<script type="module" src="app.js?v=19"></script></html>
