@@ -66,7 +66,7 @@ document.querySelector('nav').append(absTab)
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')],video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d'),tip=$('#tip'),go=$('#go')
 let mode=0,coach,stream,model,sound=true,active=false,total=0,start,lastTime=-1,frame,clock,spoken=0,issue='',since=0,hold=0
 const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. Покажи всё тело от плеч до стоп. Обопрись на носки.','Сначала постой на полу с опущенными руками. В кадре должны быть видны кисти, лицо, таз и стопы.']
-const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Держи ноги прямыми, колени и стопы должны быть в кадре. Касание пола грудью завершает подход.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
+const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Держи ноги прямыми, колени и стопы должны быть в кадре. Опора на колено или касание пола грудью завершает подход.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
 const sources=['https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/','https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/','https://www.marines.mil/Portals/1/Publications/FM%2021-20%20W%20CH%201.pdf#page=116']
 setup.push('Ляг на спину боком к камере, согни колени. Покажи плечо, таз и колено.')
 guide[2]+=' Перед висом постой на полу с опущенными руками. Держи стопы в кадре до приземления.'
@@ -205,7 +205,27 @@ function landed(p,t,r){
  landingAt??=t
  return t-landingAt>=180
 }
-let wristRef=null
+let kneeAt=null,wristRef=null
+function kneeDown(p,t){
+ if(!p||!wristRef||t-wristRef.t>550)return false
+ return [0,1].some(i=>{
+  const [s,h,k,a]=[11,23,25,27].map(j=>p[j+i])
+  if(Math.min(...[s,h,k,a].map(v=>v?.visibility||0))<.5)return false
+  const size=Math.hypot(s.x-h.x,s.y-h.y)
+  if(size<12)return false
+  let floor=wristRef.y
+  const foot=p[32-i]
+  if(foot?.visibility>=.55&&Math.abs(foot.x-wristRef.x)>1.3*size){
+   const slope=(foot.y-floor)/(foot.x-wristRef.x)
+   if(Math.abs(slope)<.22)floor+=slope*(k.x-wristRef.x)
+  }
+  const gap=(floor-k.y)/size
+  if(gap<-.2||gap>.18)return false
+  const span=Math.hypot(a.x-h.x,a.y-h.y)
+  const drop=((k.y-h.y)*(a.x-h.x)-(k.x-h.x)*(a.y-h.y))*Math.sign(a.x-h.x)
+  return k.y>a.y+.07*size||drop>.085*span*span
+ })
+}
 // Estimate chest clearance in torso lengths. Elbows may disappear at the bottom.
 function chestLow(p,t){
  if(!p)return false
@@ -232,7 +252,7 @@ function chestLow(p,t){
 let standingAt=null,startedPush=false
 let restAt=0,anchor=null,hanging=false,sinceEnd=null,lastPose=0
 function restartRules(){
- wristRef=null;standingAt=anchor=sinceEnd=null;hanging=false;lastPose=0;floorY=hangY=landingAt=groundAt=null
+ kneeAt=wristRef=null;standingAt=anchor=sinceEnd=null;hanging=false;lastPose=0;floorY=hangY=landingAt=groundAt=null
 }
 function timedOut(t){
  if(active&&restAt!=null&&t-restAt>15000&&(mode===0||mode===3)){
@@ -252,7 +272,7 @@ function endRule(p,t,r){
   }
   return false
  }
- if(t-lastPose>300)landingAt=groundAt=standingAt=sinceEnd=null
+ if(t-lastPose>300)kneeAt=landingAt=groundAt=standingAt=sinceEnd=null
  if(mode===1){
   if(coach.phase&&r.metric)startedPush=true
   // A wrist can leave the frame when the athlete stands up.
@@ -271,6 +291,12 @@ function endRule(p,t,r){
  }
  lastPose=t
  const hit=mode===1&&startedPush&&chestLow(p,t)
+ if(mode===1&&startedPush&&kneeDown(p,t)){
+  kneeAt??=t
+  if(t-kneeAt>=160){finishSet('Опора на колено. ');return true}
+  r.rep=false
+  coach.reset()
+ }else kneeAt=null
  if(mode===2){
   if(!landed(p,t,r))return false
   finishSet('Стопы на полу. ')
