@@ -308,8 +308,100 @@ function endRule(p,t,r){
  finishSet('Похоже, грудь коснулась пола. ')
  return true
 }
+// Минспорт № 117, раздел I. Возраст от, отжимания, высокая перекладина, пресс.
+// В каждом массиве бронза, серебро и золото сначала для М, затем для Ж.
+const standards=[
+[6,null,null,[11,12,15,10,11,14]],
+[8,[5,11,18,4,7,12],[2,4,5,null,null,null],[20,25,37,17,22,32]],
+[10,[10,13,22,5,7,13],[2,4,6,null,null,null],[26,33,43,23,28,37]],
+[12,[12,18,29,6,9,15],[3,5,8,null,null,null],[31,37,47,27,31,41]],
+[14,[19,25,37,7,11,16],[5,9,13,null,null,null],[34,40,50,31,35,44]],
+[16,[25,32,43,8,12,17],[8,12,15,null,null,null],[35,41,51,32,37,45]],
+[18,[25,32,43,8,12,17],[8,12,15,null,null,null],[34,41,51,31,37,45]],
+[20,[27,33,45,9,13,18],[9,13,16,null,null,null],[32,38,50,31,36,45]],
+[25,[21,25,40,8,12,17],[6,10,14,null,null,null],[29,36,47,23,30,38]],
+[30,[15,19,33,5,8,14],[4,8,13,null,null,null],[25,32,42,18,23,34]],
+[35,[12,18,30,4,7,12],[4,7,11,null,null,null],[23,30,40,15,21,30]],
+[40,[12,18,29,2,6,11],[3,7,10,null,null,null],[21,28,36,13,17,26]],
+[45,[10,16,27,2,6,10],[2,6,9,null,null,null],[17,25,32,9,13,22]],
+[50,[8,12,25,2,6,9],[2,5,8,null,null,null],[13,20,28,7,12,19]],
+[55,[6,11,19,2,5,8],[2,4,7,null,null,null],[10,16,25,6,10,16]],
+[60,null,null,[8,13,22,4,8,14]],
+[65,null,null,[5,9,16,3,5,11]],
+[70,null,null,[3,7,15,1,5,9]]
+]
+const gtoAge=$('#gtoAge'),gtoSex=$('#gtoSex'),gtoDialog=$('#gtoDialog')
+if(gtoDialog){
+standards.forEach(([min],i)=>{
+ const range=standards[i+1]?min+'–'+(standards[i+1][0]-1):min+'+'
+ gtoAge.add(new Option(range,String(i)))
+})
+for(const el of [gtoAge,gtoSex]){
+ try{el.value=localStorage.getItem('rm.'+el.id)||''}catch{}
+ el.onchange=()=>{
+  try{localStorage.setItem('rm.'+el.id,el.value)}catch{}
+  renderGto()
+ }
+}
+$('#gto').onclick=()=>{gtoDialog.showModal();renderGto()}
+}
+let gtoCount=0,first30=0
+function recordGto(t){
+ if(mode===1&&coach.min<=108||mode===2&&coach.high)gtoCount++
+ if(mode===3&&absType===1){
+  const elapsed=t-start
+  if(elapsed<=30000)first30++
+  if(elapsed<=60000)gtoCount++
+ }
+ renderGto()
+}
+function renderGto(){
+ if(!gtoDialog)return
+ const row=standards[gtoAge.value],sex=gtoSex.value
+ const table=$('#gtoTable'),button=$('#gto')
+ button.textContent='ГТО'
+ table.hidden=!row||!sex
+ if(table.hidden){
+  $('#gtoInfo').textContent='Выбери возраст и пол, чтобы увидеть нормативы. Выбор сохранится на этом устройстве.'
+  $('#gtoNote').textContent=''
+  return
+ }
+ const seconds=row[0]===6?30:60
+ const count=mode===3&&seconds===30?first30:gtoCount
+ const limits=i=>row[i]?.slice(3*sex,3*sex+3)
+ const current=mode!==0&&(mode!==3||absType===1)&&limits(mode)?.[0]!=null
+ if(current){
+  const next=limits(mode).find(n=>n>count)
+  button.textContent=next?'ГТО · ещё '+(next-count):'ГТО · золото'
+ }
+ if(!gtoDialog.open)return
+ const labels=['','Отжимания','Подтягивания','Пресс · '+seconds+' с']
+ $('#gtoInfo').textContent=current?labels[mode]+' · зачтено за подход: '+count:
+  !mode?'Для приседаний отдельного норматива нет.':mode===3?'Для сравнения выбери «До коленей» вместо скручиваний.':
+  'Для этой группы нет норматива на '+(mode===1?'отжимания от пола.':'подтягивания на высокой перекладине.')
+ const body=table.tBodies[0]
+ body.replaceChildren()
+ for(const i of [1,2,3]){
+  const values=limits(i)
+  if(!values?.[0])continue
+  const tr=body.insertRow(),th=document.createElement('th')
+  th.scope='row';th.textContent=labels[i];tr.append(th)
+  if(current&&i===mode)tr.className='current'
+  for(const n of values){
+   const cell=tr.insertCell()
+   cell.textContent=n
+   if(current&&i===mode){
+    const status=document.createElement('span')
+    status.textContent=count>=n?'✓':'ещё '+(n-count)
+    cell.append(status)
+   }
+  }
+ }
+ $('#gtoNote').textContent='В таблице указано количество повторений. '+(current&&mode===3?'Учитываются первые '+seconds+' секунд подхода.':current&&mode===1?'Учитываются только полные отжимания.':current&&mode===2?'Учитываются подъёмы до перекладины.':'')
+}
 let ranked=0,rankOwner=null
 function reset(){
+ gtoCount=first30=0;renderGto()
  restAt=null;startedPush=false;ranked=0;rankOwner=active?friends.owner():null
  flashUntil=0; pulse?.cancel()
  total=0;restoreTarget();restartRules();coach=new Coach(mode);counter.textContent=0;$('time').textContent='00:00';$('#metric').textContent='';tip.textContent=setup[mode];start=performance.now();issue='';hold=0
@@ -534,7 +626,7 @@ function loop(t){
  }}
  if(issue!==r.issue){issue=r.issue;since=t}
  if(r.blocked){tip.textContent=r.issue;hold=0}
- if(r.rep){if(mode!==1||coach.min<=108)ranked++;showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
+ if(r.rep){recordGto(t);if(mode!==1||coach.min<=108)ranked++;showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
  else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.','Поднимай корпус плавно.'][mode]
  }}
