@@ -1,4 +1,4 @@
-import {Coach as OriginalCoach} from './coach.mjs?v=11'
+import {Coach as OriginalCoach} from './coach.mjs?v=17'
 let absType=0
 class AbsCoach {
  constructor(){this.side=null;this.base=null;this.lastSeen=null;this.clearLift()}
@@ -65,8 +65,8 @@ absTab.textContent='Пресс'
 document.querySelector('nav').append(absTab)
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')],video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d'),tip=$('#tip'),go=$('#go')
 let mode=0,coach,stream,model,sound=true,active=false,total=0,start,lastTime=-1,frame,clock,spoken=0,issue='',since=0,hold=0
-const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. В кадре должны быть плечо, локоть, кисть и таз.','Сначала постой на полу с опущенными руками. В кадре должны быть видны кисти, лицо, таз и стопы.']
-const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Если видны лодыжки, тренер также проверяет положение таза.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
+const setup=['Встань боком к камере. В кадре должны быть видны плечи, таз и стопы.','Поставь камеру сбоку. Покажи всё тело от плеч до стоп. Обопрись на носки.','Сначала постой на полу с опущенными руками. В кадре должны быть видны кисти, лицо, таз и стопы.']
+const guide=['Отведи таз назад, держи пятки на полу. Ориентир — бедро примерно параллельно полу. Для подсказок выбран допуск ±12° к горизонтали. На экране показан угол колена.','Держи корпус ровно. Сгибай локти, затем выпрями руки. Счётчик отслеживает сгибание локтя. Держи ноги прямыми, колени и стопы должны быть в кадре. Касание пола грудью завершает подход.','Из виса подтянись без раскачки, подними подбородок над перекладиной и плавно вернись в вис. Тренер сравнивает высоту рта и кистей. Саму перекладину он не распознаёт.']
 const sources=['https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/','https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/','https://www.marines.mil/Portals/1/Publications/FM%2021-20%20W%20CH%201.pdf#page=116']
 setup.push('Ляг на спину боком к камере, согни колени. Покажи плечо, таз и колено.')
 guide[2]+=' Перед висом постой на полу с опущенными руками. Держи стопы в кадре до приземления.'
@@ -205,10 +205,34 @@ function landed(p,t,r){
  landingAt??=t
  return t-landingAt>=180
 }
+let wristRef=null
+// Estimate chest clearance in torso lengths. Elbows may disappear at the bottom.
+function chestLow(p,t){
+ if(!p)return false
+ const sides=coach.side===1?[1,0]:[0,1]
+ const point=(j,min=.45)=>sides.map(i=>p[j+i]).find(q=>q?.visibility>=min)
+ const s=point(11),h=point(23)
+ if(!s||!h)return false
+ const size=Math.hypot(s.x-h.x,s.y-h.y)
+ if(size<12||Math.abs(s.y-h.y)>.58*size)return false
+ const hand=point(15)
+ if(hand&&Math.abs(hand.x-s.x)<1.15*size&&hand.y>s.y-.1*size)
+  wristRef={...hand,t}
+ if(!wristRef||t-wristRef.t>550||Math.abs(wristRef.x-s.x)>1.2*size)return false
+ const x=s.x+.2*(h.x-s.x),y=s.y+.2*(h.y-s.y)
+ const toe=point(31,.55)
+ let floor=wristRef.y
+ if(toe&&Math.abs(toe.x-wristRef.x)>1.3*size){
+  const slope=(toe.y-floor)/(toe.x-wristRef.x)
+  if(Math.abs(slope)<.25)floor+=slope*(x-wristRef.x)
+ }
+ const gap=(floor-y)/size
+ return gap>=-.18&&gap<=.29
+}
 let standingAt=null,startedPush=false
 let restAt=0,anchor=null,hanging=false,sinceEnd=null,lastPose=0
 function restartRules(){
- standingAt=anchor=sinceEnd=null;hanging=false;lastPose=0;floorY=hangY=landingAt=groundAt=null
+ wristRef=null;standingAt=anchor=sinceEnd=null;hanging=false;lastPose=0;floorY=hangY=landingAt=groundAt=null
 }
 function timedOut(t){
  if(active&&restAt!=null&&t-restAt>15000&&(mode===0||mode===3)){
@@ -246,12 +270,7 @@ function endRule(p,t,r){
   }else standingAt=null
  }
  lastPose=t
- let hit=false
- if(mode===1&&p&&coach.side!=null&&coach.phase&&r.metric){
-  const [s,w,h]=[11,15,23].map(j=>p[j+coach.side])
-  const size=Math.hypot(s.x-h.x,s.y-h.y)
-  hit=h.visibility>.42&&coach.last<100&&Math.abs(w.y-s.y)<.19*size&&Math.abs(s.y-h.y)<.36*size
- }
+ const hit=mode===1&&startedPush&&chestLow(p,t)
  if(mode===2){
   if(!landed(p,t,r))return false
   finishSet('Стопы на полу. ')
@@ -259,7 +278,7 @@ function endRule(p,t,r){
  }
  if(!hit){sinceEnd=null;return false}
  sinceEnd??=t
- if(t-sinceEnd<150)return false
+ if(t-sinceEnd<60)return false
  finishSet('Похоже, грудь коснулась пола. ')
  return true
 }
@@ -473,6 +492,10 @@ function loop(t){
   restartRules();coach=new Coach(mode)
  }else ctx.clearRect(0,0,canvas.width,canvas.height)
  const p=model.detectForVideo(video,performance.now()).landmarks[0]?.map(v=>({...v,x:v.x*canvas.width,y:v.y*canvas.height}))
+ if(mode===1&&p)for(const j of [25,26,27,28]){
+  const v=p[j]
+  if(v&&(v.x<0||v.x>canvas.width||v.y<0||v.y>canvas.height))v.visibility=0
+ }
  const r=coach.assess(p,t)
  if(endRule(p,t,r))return
  $('#badge').textContent=r.metric?'В кадре':'Поиск позиции';$('#metric').textContent=r.metric||''
@@ -484,6 +507,7 @@ function loop(t){
  for(let j of [a,b]){ctx.beginPath();ctx.arc(p[j].x,p[j].y,ctx.lineWidth*1.9,0,7);ctx.fill()}
  }}
  if(issue!==r.issue){issue=r.issue;since=t}
+ if(r.blocked){tip.textContent=r.issue;hold=0}
  if(r.rep){if(mode!==1||coach.min<=108)ranked++;showRep();hold=t+2300;if(needsCorrection(r.cue))say(r.cue,true);else tip.textContent=r.cue}
  else if(issue&&t-since>700&&t>hold){say(issue);since=t+3900}
  else if(!issue&&t>hold)tip.textContent=['Приседай в удобном темпе.','Держи корпус ровно.','Подтягивайся плавно.','Поднимай корпус плавно.'][mode]
