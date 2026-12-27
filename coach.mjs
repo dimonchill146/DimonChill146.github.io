@@ -2,10 +2,27 @@ const angle=(a,b,c)=>Math.abs(Math.atan2((a.x-b.x)*(c.y-b.y)-(a.y-b.y)*(c.x-b.x)
 export class Coach{
  constructor(mode){this.mode=mode;this.reset()}
  reset(){this.seenAt=null;this.lastHigh=null;this.side=null;this.phase=0;this.last=null;this.warning='';this.bad=0;this.frames=0}
- // Track the arm independently of the optional lower-body form check.
+ // Require a continuous straight leg through the whole repetition.
+ support(p){
+  let visible=false
+  for(const i of [0,1]){
+   const [h,k,a]=[23,25,27].map(j=>p?.[j+i])
+   const confidence=Math.min(...[h,k,a].map(v=>v?.visibility||0))
+   if(confidence<.5)continue
+   const span=Math.hypot(a.x-h.x,a.y-h.y)
+   if(span<15||Math.abs(a.x-h.x)<.65*span)continue
+   visible=true
+   const drop=((k.y-h.y)*(a.x-h.x)-(k.x-h.x)*(a.y-h.y))*Math.sign(a.x-h.x)/span
+   if(angle(h,k,a)<153||drop>.085*span||k.y>a.y+.07*span)
+    return 'Выпрями ноги и обопрись на носки.'
+  }
+  return visible?'':'Покажи сбоку ноги от таза до стоп.'
+ }
  pushup(p,t){
   if(this.seenAt!=null && t-this.seenAt>650)this.reset()
   const fail=issue=>({issue})
+  const issue=this.support(p)
+  if(issue){this.reset();return {issue,blocked:true}}
   const arms=[0,1].map(side=>{
    const [s,e,w]=[11,13,15].map(j=>p?.[j+side])
    const score=Math.min(...[s,e,w].map(x=>x?.visibility||0))
