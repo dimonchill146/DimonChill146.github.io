@@ -454,12 +454,16 @@ if(mobile&&!needsTLS&&!$('#friends')?.open){
 }
 
 function initFriends(){
- if(!$('#friends'))return {owner:()=>null,finish:()=>{}}
+ if(!$('#pass'))return {owner:()=>null,finish:()=>{}}
  const empty={owner:null,queue:[]}
  const dialog=$('#friends'),msg=$('#frMsg'),slot='rm.friends.1'
  const read=()=>{try{return JSON.parse(localStorage.getItem(slot))||empty}catch{return empty}}
  const write=value=>localStorage.setItem(slot,JSON.stringify(value))
- let invite=new URLSearchParams(location.hash.slice(1)).get('friend')||''
+ function invitation(){
+  const h=new URLSearchParams(location.hash.slice(1))
+  return h.get('add')||(h.get('friend')?'https://reps-more.ru/#friend='+h.get('friend'):'')
+ }
+ let invite=invitation()
  let display=null,loading=false,sending=false,timer
  const notify=t=>{msg.textContent=t;dialog.scrollTop=0}
  const keygen=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
@@ -482,10 +486,14 @@ function initFriends(){
   $('#frGuest').hidden=!!owner
   $('#frMember').hidden=!owner
   if(!owner)return
-  $('#mycode').textContent=owner.id
+  $('#mycode').textContent=''
   const board=$('#board'),pending=$('#pending'),manage=$('#manage')
   board.replaceChildren();pending.replaceChildren();manage.replaceChildren()
   if(!data||data.me.id!==owner.id)return
+  $('#mycode').textContent='Мой ник · '+data.me.nick
+  $('#upgrade').hidden=!!data.me.ready
+  if(!data.me.ready)$('#oldNick').value=data.me.nick
+  $('#signout').disabled=!data.me.ready
   let rank=0,prev=-1,index=0
   for(const person of data.people){
    const {id,nick,kind,total}=person
@@ -503,35 +511,45 @@ function initFriends(){
     if(kind!=='friend'||confirm('Удалить из друзей: '+nick+'?'))run('remove',{code:id})
    })
   }
-  if(index===1)el(board,'p','Пригласи друзей по ссылке или введи их код.')
+  if(index===1)el(board,'p','Пригласи друзей по ссылке или введи ник.')
  }
  function logout(){
   localStorage.removeItem(slot);display=null;draw(null);notify('');$('#profileOpts').open=false
-  $('#nick').value='';$('#loginKey').value='';$('#friendCode').value=''
+  $('#pass').value=$('#oldPass').value='';$('#nick').value='';$('#loginKey').value='';$('#friendCode').value=''
  }
  async function run(action,props={},key=read().owner?.key){
   if(loading||!key)return
   const initial=read().owner?.key
   loading=true
+  $('#authGo').disabled=true
   notify('Загрузка…')
   try{
+   if(props.password!==undefined){
+    const norm=props.nick.normalize('NFKC').trim().replace(/ +/g,' ').toLowerCase()
+    const bytes=new TextEncoder()
+    const raw=await crypto.subtle.importKey('raw',bytes.encode(props.password),'PBKDF2',false,['deriveBits'])
+    const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes.encode('reps-more.ru/v1/'+norm),iterations:600000},raw,256)
+    props={nick:props.nick,proof:Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('')}
+   }
    const data=await api(action,key,props)
    if(initial!==read().owner?.key)return
+   if(data.logout){logout();return}
    if(data.deleted){logout();notify('Профиль удалён');return}
    if(!initial)write({owner:{id:data.me.id,key},queue:[]})
    if(action==='request'){
     invite='';$('#friendCode').value=''
-    if(location.hash.startsWith('#friend='))history.replaceState(null,'',location.pathname+location.search)
+    if(location.hash.startsWith('#friend=')||location.hash.startsWith('#add='))history.replaceState(null,'',location.pathname+location.search)
    }
    display=data;draw(data)
    $('#loginKey').value=''
-   if(invite)$('#friendCode').value=invite
-   if(action==='register')$('#profileOpts').open=true
-   notify(data.notice||(invite?'Код друга уже введён. Нажми «Добавить».':action==='register'?'Профиль создан. Сохрани личный ключ в разделе «Профиль и вход».':read().queue.length?'Есть подходы, ожидающие отправки.':''))
+   fillInvite()
+   $('#pass').value=$('#oldPass').value=''
+   $('#legacy').open=false
+   notify(data.notice||(invite?'Нажми «Добавить», чтобы отправить заявку.':action==='claim'?'Пароль сохранён':read().queue.length?'Есть подходы, ожидающие отправки.':''))
   }catch(e){
    if(e.status===401&&initial===read().owner?.key&&initial)logout()
    notify(e.message)
-  }finally{loading=false}
+  }finally{loading=false;$('#authGo').disabled=false}
  }
  async function flush(){
   if(sending)return
@@ -545,7 +563,8 @@ function initFriends(){
     write({...now,queue:now.queue.filter(x=>x.batch!==item.batch)})
    }
    if(dialog.open&&!loading)run('state')
-  }catch{
+  }catch(e){
+   if(e.status===401){if(dialog.open)run('state');return}
    if(dialog.open)notify('Подход сохранён на устройстве. Повторим отправку позже.')
    clearTimeout(timer);timer=setTimeout(flush,45000)
   }finally{sending=false}
@@ -561,39 +580,56 @@ function initFriends(){
  function open(){
   if(!dialog.open)dialog.showModal()
   draw(display);notify('')
-  if(invite)$('#friendCode').value=invite
+  fillInvite()
   if(read().owner){if(read().queue.length)flush();else run('state')}
-  else if(invite)notify('Тебя пригласили в друзья. Создай профиль или войди по ключу.')
+  else if(invite)notify('Тебя пригласили в друзья. Создай профиль или войди по паролю.')
  }
  $('#ranking').onclick=open
  $('#frClose').onclick=()=>dialog.close()
  $('#refresh').onclick=()=>read().queue.length?flush():run('state')
+ let signingIn=false
+ function tab(login){
+  signingIn=login
+  $('#newTab').setAttribute('aria-pressed',String(!login))
+  $('#oldTab').setAttribute('aria-pressed',String(login))
+  $('#pass').autocomplete=login?'current-password':'new-password'
+  $('#authGo').textContent=login?'Войти':'Создать профиль'
+  notify('')
+ }
+ $('#newTab').onclick=()=>tab(false)
+ $('#oldTab').onclick=()=>tab(true)
  $('#signup').onsubmit=e=>{
   e.preventDefault()
   if(loading||read().owner)return
-  try{write(empty)}catch{notify('Разреши хранение данных сайта для регистрации.');return}
-  run('register',{nick:$('#nick').value.trim()},keygen())
+  try{write(empty)}catch{notify('Разреши хранение данных сайта для входа.');return}
+  run(signingIn?'login':'signup',{nick:$('#nick').value.trim(),password:$('#pass').value},keygen())
  }
+ $('#upgrade').onsubmit=e=>{e.preventDefault();run('claim',{nick:$('#oldNick').value.trim(),password:$('#oldPass').value})}
  $('#signin').onsubmit=e=>{e.preventDefault();run('state',{},$('#loginKey').value.trim())}
+ function fillInvite(){
+  if(invite)$('#friendCode').value=invite
+ }
  $('#addFriend').onsubmit=e=>{
   e.preventDefault()
-  const code=$('#friendCode').value.trim().split('#friend=').pop().replace(/[\s-]/g,'').toUpperCase()
-  run('request',{code})
+  const name=$('#friendCode').value.trim()
+  if(!name)return
+  if(name.includes('#friend='))run('request',{code:name.split('#friend=').pop().toUpperCase()})
+  else run('request',{friend:name.includes('#add=')?new URLSearchParams(name.split('#').pop()).get('add'):name})
  }
- async function copy(value,personal=false){
-  try{await navigator.clipboard.writeText(value);notify(personal?'Ключ скопирован. Храни его в секрете.':'Ссылка скопирована')}
-  catch{prompt(personal?'Сохрани ключ в надёжном месте':'Скопируй ссылку',value)}
+ $('#copyInvite').onclick=async()=>{
+  if(!display)return
+  const url='https://reps-more.ru/#add='+encodeURIComponent(display.me.nick)
+  try{await navigator.clipboard.writeText(url);notify('Ссылка скопирована')}
+  catch{prompt('Скопируй ссылку',url)}
  }
- $('#copyInvite').onclick=()=>copy('https://reps-more.ru/#friend='+read().owner.id)
- $('#copyKey').onclick=()=>copy(read().owner.key,true)
  $('#signout').onclick=()=>{
   if(read().queue.length){notify('Сначала отправь сохранённые подходы кнопкой «Обновить».');return}
-  if(confirm('Ты сохранил личный ключ? Без него вернуться в профиль не получится. Выйти?'))logout()
+  if(confirm('Выйти из профиля на этом устройстве?'))run('logout')
  }
  $('#erase').onclick=()=>{if(confirm('Удалить профиль, список друзей и результаты навсегда?'))run('delete')}
  window.addEventListener('online',()=>{if(read().queue.length)flush()})
  window.addEventListener('storage',e=>{if(e.key===slot&&dialog.open)open()})
- window.addEventListener('hashchange',()=>{invite=new URLSearchParams(location.hash.slice(1)).get('friend')||'';if(invite)open()})
+ window.addEventListener('hashchange',()=>{invite=invitation();if(invite)open()})
  if(invite)open()
  if(read().queue.length)flush()
  return {owner:()=>read().owner?.id,finish}
