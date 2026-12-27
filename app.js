@@ -336,13 +336,6 @@ standards.forEach(([min],i)=>{
  const range=standards[i+1]?min+'–'+(standards[i+1][0]-1):min+'+'
  gtoAge.add(new Option(range,String(i)))
 })
-for(const el of [gtoAge,gtoSex]){
- try{el.value=localStorage.getItem('rm.'+el.id)||''}catch{}
- el.onchange=()=>{
-  try{localStorage.setItem('rm.'+el.id,el.value)}catch{}
-  renderGto()
- }
-}
 $('#gto').onclick=()=>{gtoDialog.showModal();renderGto()}
 }
 let gtoCount=0,first30=0
@@ -362,7 +355,7 @@ function renderGto(){
  button.textContent='ГТО'
  table.hidden=!row||!sex
  if(table.hidden){
-  $('#gtoInfo').textContent='Выбери возраст и пол, чтобы увидеть нормативы. Выбор сохранится на этом устройстве.'
+  $('#gtoInfo').textContent='Выбери возраст и пол, чтобы увидеть нормативы.'
   $('#gtoNote').textContent=''
   return
  }
@@ -670,6 +663,71 @@ function initFriends(){
   }catch(e){if(e.known)throw e;throw new Error('Нет связи с рейтингом. Проверь интернет и попробуй снова.')}
   finally{clearTimeout(timeout)}
  }
+ // The cached selection and pending change belong to the current session.
+ let syncing=false,retryGto,revision=0
+ function statusGto(text){
+  if($('#gtoSync'))$('#gtoSync').textContent=text
+ }
+ function showSettings(){
+  if(!gtoDialog)return
+  const {owner,gto}=read()
+  for(const field of [gtoAge,gtoSex]){
+   field.value=owner?gto?.[field.id]||'':''
+   if(!owner)try{field.value=localStorage.getItem('rm.'+field.id)||''}catch{}
+  }
+  statusGto(!owner?'Выбор сохранится на этом устройстве':gto?.pending?'Сохраняем…':gto?'Настройки видны только тебе':'Загружаем настройки…')
+  renderGto()
+ }
+ function rememberGto(){
+  const state=read()
+  if(!state.owner){
+   try{for(const field of [gtoAge,gtoSex])localStorage.setItem('rm.'+field.id,field.value)}catch{statusGto('Выбор действует до закрытия страницы')}
+  }else{
+   revision++
+   state.gto={gtoAge:gtoAge.value,gtoSex:gtoSex.value,pending:crypto.randomUUID()}
+   try{write(state);statusGto('Сохраняем…');syncSettings()}
+   catch{statusGto('Не удалось сохранить выбор')}
+  }
+  renderGto()
+ }
+ async function syncSettings(){
+  if(syncing||!gtoDialog)return
+  const {owner,gto}=read()
+  if(!owner)return
+  clearTimeout(retryGto)
+  syncing=true
+  const rev=revision
+  try{
+   if(gto?.pending){
+    await api('setGto',owner.key,{gtoAge:gto.gtoAge,gtoSex:gto.gtoSex})
+    const now=read()
+    if(now.owner?.key!==owner.key||now.gto?.pending!==gto.pending)return
+    delete now.gto.pending
+    write(now)
+    statusGto('Сохранено в профиле')
+   }else{
+    const {me}=await api('getGto',owner.key)
+    const now=read()
+    if(rev!==revision||now.owner?.key!==owner.key||now.gto?.pending||me.id!==owner.id)return
+    now.gto={gtoAge:me.gtoAge||'',gtoSex:me.gtoSex||''}
+    write(now);showSettings()
+   }
+  }catch(e){
+   if(read().owner?.key!==owner.key)return
+   if(e.status===401){statusGto('Для синхронизации войди в профиль снова');return}
+   statusGto('Нет связи с профилем. Повторим синхронизацию автоматически.')
+   retryGto=setTimeout(syncSettings,30000)
+  }finally{
+   syncing=false
+   if(revision!==rev&&read().owner)syncSettings()
+  }
+ }
+ if(gtoDialog){
+  gtoAge.onchange=gtoSex.onchange=rememberGto
+  showSettings();syncSettings()
+  window.addEventListener('online',syncSettings)
+  window.addEventListener('storage',e=>{if(e.key===slot||e.key===null)showSettings()})
+ }
  const el=(parent,tag,text,cls='')=>{
   const x=document.createElement(tag);x.textContent=text;x.className=cls;parent.append(x);return x
  }
@@ -710,7 +768,7 @@ function initFriends(){
   if(index===1)el(board,'p','Пригласи друзей по ссылке или введи ник.')
  }
  function logout(){
-  localStorage.removeItem(slot);display=null;draw(null);notify('');$('#profileOpts').open=false
+  localStorage.removeItem(slot);revision++;showSettings();display=null;draw(null);notify('');$('#profileOpts').open=false
   $('#pass').value=$('#oldPass').value='';$('#nick').value='';$('#loginKey').value='';$('#friendCode').value=''
  }
  async function run(action,props={},key=read().owner?.key){
@@ -731,7 +789,12 @@ function initFriends(){
    if(initial!==read().owner?.key)return
    if(data.logout){logout();return}
    if(data.deleted){logout();notify('Профиль удалён');return}
-   if(!initial)write({owner:{id:data.me.id,key},queue:[]})
+   if(!initial){
+    revision++
+    write({owner:{id:data.me.id,key},queue:[],gto:{gtoAge:data.me.gtoAge||'',gtoSex:data.me.gtoSex||''}})
+    if(action==='signup'&&gtoDialog&&(gtoAge.value||gtoSex.value))rememberGto()
+    else showSettings()
+   }
    if(action==='request'){
     invite='';$('#friendCode').value=''
     if(location.hash.startsWith('#friend=')||location.hash.startsWith('#add='))history.replaceState(null,'',location.pathname+location.search)
@@ -824,6 +887,7 @@ function initFriends(){
   catch{prompt('Скопируй ссылку',url)}
  }
  $('#signout').onclick=()=>{
+  if(read().gto?.pending){syncSettings();notify('Дождись сохранения настроек ГТО.');return}
   if(read().queue.length){notify('Сначала отправь сохранённые подходы кнопкой «Обновить».');return}
   if(confirm('Выйти из профиля на этом устройстве?'))run('logout')
  }
